@@ -7,23 +7,24 @@ pushover fixed at d_u = 30 mm (16 Nov 2026).
     T_eff  = 2 pi sqrt(L d_u / F(d_u)), d_u = 30 mm on the mean +/- pushover, L = 1200 kg.
 WHY 30 mm: the model is pushed to the experimental limit, about 30 mm (US-1 run 24). The 80 %-of-peak drop that set
 T_eff before (0.4214 s) lies beyond it on the + push and on the mean curve, so the ultimate point is taken at 30 mm.
-Everything else as r2sep_TpTm_du80_full25_LS_MAXWELL50_zup_pk2_ft0p05: glued pockets (zup_pk2_ft0p05), 5 % Maxwell,
-large strain, T1 from the same pushover, FIT_MODE "separate", GATE "flag".
+Everything else as r2sep_TpTm_du80_full25_LS_MAXWELL50_zup_pk2_ft0p05 -- glued pockets (zup_pk2_ft0p05), large strain,
+T1 from the same pushover, FIT_MODE "separate", GATE "flag" -- except the damping: 1.5 % Maxwell (16 Nov 2026), the
+level of the Strategy F reference on the same build (stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr).
 
 Runs route2_Tm_ihsan_full25_3dec_zup.py (needs its DU_FIXED_MM option, 16 Nov 2026), patched in memory.
-OUT_DIR (named by the driver): r2sep_TpTm_du30mm_full25_LS_MAXWELL50_zup_pk2_ft0p05   (a stopped run resumes)
+OUT_DIR (named by the driver): r2sep_TpTm_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05   (a stopped run resumes)
 
 USAGE (Hanze_SAFEGO folder)
     check first, plain python:  PREFLIGHT_ONLY = True,  python run_r2sep_TpTm_du30_zup.py  -> OUT_DIR/r2tm_targets.csv
     3DEC 9:                     PREFLIGHT_ONLY = False, program call 'run_r2sep_TpTm_du30_zup.py'
-Post-processing: postprocess_r2_full25.py --runs "TpTm d_u 30 mm=r2sep_TpTm_du30mm_full25_LS_MAXWELL50_zup_pk2_ft0p05"
+Post-processing: postprocess_r2_full25.py --runs "TpTm d_u 30 mm=r2sep_TpTm_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05"
 """
 import os, re
 
 # ============================ CONFIG =================================
 PREFLIGHT_ONLY = False
 BUILD       = "zup_pk2_ft0p05"
-DAMP_PCT    = 5.0
+DAMP_PCT    = 1.5
 PERIOD_A    = "Tp"
 PERIOD_B    = "Tm"
 FIT_MODE    = "separate"
