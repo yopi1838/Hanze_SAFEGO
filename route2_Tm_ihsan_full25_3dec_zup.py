@@ -31,6 +31,16 @@ route2_Tm_ihsan_full25_3dec_zup.py -- route2_Tm_ihsan_full25_3dec.py for the Z-U
     * instrumentation: instrument_history_new_zup.dat (calls instrument_tilt_v2_zup.dat), instrument_baseshear_exp_zup.dat;
       instrument_history_export_v2.dat unchanged (channel names and indices are the same)
     * frame guard: stops on an old-frame save (top beam must sit at Z > 2.5 m)
+    * TSTAR_RULE (7 Dec 2026) "demand_secant": wave B is sized at a period that follows EACH RUN'S DEMAND instead of the
+      fixed T_eff. Per run (record r, scale s) T* is where the record's demand meets the wall's softening on the
+      pushover: s x Sd_r(T) = d with T = T_sec(d) = 2 pi sqrt(L d / F(d)) on the BACKBONE_COMBINE backbone (the first
+      crossing from below, i.e. the smallest displacement at which the wall is soft enough for the demand). Capped at
+      d_u (T* <= T_eff); T* floored at T1 (elastic demand). Wave B keeps the record's T_m as its PERIOD; only its
+      amplitude anchor moves from T_eff to T*: Sd_B(T*) = s x Sd_r(T*). Where T* <= (1 + TSTAR_A_ONLY_TOL) T1 the run
+      is elastic and wave A alone is used (stages "A*"). One lookup from the pushover and the record, computed before
+      3DEC (no per-run re-identification): the tests and the model runs lie on one period-displacement curve
+      (fig_period_elongation.py, panel b), so the virgin backbone stands for the damaged wall at that displacement.
+      Logged per run: Tstar_s, dstar_mm, tstar_mode (elastic / demand / capped).
   The signal, the targets, the fit, the gate, the checkpoints and the outputs are those of the old-frame driver, so
   the results compare channel by channel with r2tm_TpTm_full25_LS_maxwell (old frame, old pockets, f_t = 0).
   T1 and T_eff come from the z-up pushover of the same BUILD (PUSHOVER_CSV / _NEG below), same recipe as before
@@ -169,6 +179,9 @@ DU_FIXED_MM    = None             # model_du_secant (16 Nov 2026): a number (mm)
 GAP_MM         = 5.0              # an ascent that ends in a jump larger than this = a brittle cracking peak
 D_U_MM         = 27.4             # test_du_peak only: end of the US-1 envelope; see the docstring
 D_CUT_MM       = 17.0             # F_y taken before this d: the gravity-tilt push loses the joist at 17.4 mm (harmless on v5: peak at 12 mm)
+TSTAR_RULE     = None             # None: wave B sized at the fixed T_eff | "demand_secant": at each run's demand period T* (header)
+TSTAR_A_ONLY_TOL = 0.10           # demand_secant: T* within this fraction of T1 -> elastic run, wave A only
+TSTAR_N_GRID   = 4000             # demand_secant: displacement grid of the T* search (0.01 mm .. d_u)
 T1_S_OVERRIDE  = None             # s, or None to compute
 TEFF_S_OVERRIDE = None            # s, or None to compute
 
@@ -185,6 +198,8 @@ if "{}" in OUT_DIR:                # the default name, completed now that PERIOD
     OUT_DIR = OUT_DIR.format(PERIOD_B, int(round(DAMP_PCT * 10)), BUILD)
     if FIT_MODE == "separate":
         OUT_DIR = OUT_DIR.replace("r2_", "r2sep_", 1)    # e.g. r2sep_TpTp_du80_full25_LS_MAXWELL50_zup_pk2_ft0p05
+    if TSTAR_RULE == "demand_secant":
+        OUT_DIR = OUT_DIR.replace("_du", "_dstar_du", 1)  # e.g. r2sep_TpTm_dstar_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05
     if T_EFF_RULE == "model_du_secant" and DU_FIXED_MM:
         OUT_DIR = OUT_DIR.replace("_du80_", "_du{:g}mm_".format(DU_FIXED_MM))
     elif T_EFF_RULE != "model_du_secant" or abs(DU_DROP - 0.8) > 1e-9 or DU_REFERENCE != "peak":
@@ -244,7 +259,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 CKPT = os.path.join(OUT_DIR, "r2tm_checkpoint.json")
 LOG  = os.path.join(OUT_DIR, "r2tm_log.csv")
 TARGETS_CSV = os.path.join(OUT_DIR, "r2tm_targets.csv")
-TARGET_COLS = ["run", "record", "scale", "T1_s", "Teff_s", "Tm_s", "Tp_s", "flags", "stages",
+TARGET_COLS = ["run", "record", "scale", "T1_s", "Teff_s", "Tstar_s", "dstar_mm", "tstar_mode", "Tm_s", "Tp_s", "flags", "stages",
                "target_A_mm", "target_B_mm", "T_A_s", "cyclesA", "VampA_mps", "PGA_A_g",
                "T_B_s", "cyclesB", "phaseB", "VampB_mps", "PGA_B_g", "PGA_tot_g", "PGV_tot_mps",
                "SdA_tot_mm", "SdB_tot_mm", "SdA_over_tgtA", "SdB_over_tgtB", "PGA_over_rec", "PGV_over_rec",
@@ -348,10 +363,12 @@ else:
             if not os.path.isfile(path):
                 raise RuntimeError("missing pushover CSV ({} branch): {}".format(lab, path))
             BRANCHES[lab] = branch_props(*read_backbone(path, mp))
+            BRANCHES[lab]["curve"] = read_backbone(path, mp)
             BRANCHES[lab]["m_push"] = mp
             BRANCHES[lab]["T1"], BRANCHES[lab]["Teff"] = periods_of(BRANCHES[lab]["K"], BRANCHES[lab]["Fy"],
                                                                     BRANCHES[lab].get("du"), BRANCHES[lab].get("Fdu"))
     mode = BACKBONE_COMBINE if (BACKBONE_COMBINE != "mean" or len(BRANCHES) == 2) else "pos"
+    BB_MODE = mode
     if mode != "mean" and mode not in BRANCHES:
         raise RuntimeError("BACKBONE_COMBINE='{}' but that branch was not given".format(BACKBONE_COMBINE))
     if mode == "mean":
@@ -403,6 +420,31 @@ for k, f in RECORD_VEL.items():
     Tm = float(np.sum(C[b] ** 2 / fr[b]) / np.sum(C[b] ** 2))
     Ts, Sd = SPEC[k]; Sa = Sd * (2 * np.pi / Ts) ** 2; Tp = float(Ts[int(np.argmax(Sa))])
     REC[k] = dict(Tm=Tm, Tp=Tp, pga=float(np.max(np.abs(ag)) / 9.81), pgv=float(np.max(np.abs(d[:, 1]))))
+def backbone_secant():
+    """displacement grid (mm, 0.01 .. d_u) and secant period T_sec(d) = 2 pi sqrt(L d / F(d)) on the backbone used
+    for T1 / T_eff (mean of the two branches, or one branch); T_sec floored at T1"""
+    if not BRANCHES:
+        raise RuntimeError("TSTAR_RULE needs the pushover branches (not the T1 / T_eff overrides)")
+    dmax = DU if (DU == DU and DU > 0) else min(b["dmax"] for b in BRANCHES.values())
+    dg = np.linspace(0.01, dmax, TSTAR_N_GRID)
+    use = ("pos", "neg") if BB_MODE == "mean" else (BB_MODE,)
+    Fg = np.mean([np.interp(dg, *BRANCHES[b]["curve"]) for b in use], axis=0)
+    return dg, np.maximum(2 * np.pi * np.sqrt(M_EFF_KG * dg * 1e-3 / (Fg * 1e3)), T1_S)
+TSTAR_GRID = backbone_secant() if TSTAR_RULE == "demand_secant" else None
+if TSTAR_RULE not in (None, "demand_secant"):
+    raise RuntimeError("TSTAR_RULE must be None or 'demand_secant'")
+def tstar(rec, scale):
+    """demand period of one run: first crossing of s x Sd_rec(T_sec(d)) - d from + to - (mm); (T*, d*, mode)"""
+    dg, Tg = TSTAR_GRID
+    f = scale * np.array([sd_record_mm(rec, T) for T in Tg]) - dg
+    if f[0] <= 0:
+        return float(Tg[0]), float(scale * sd_record_mm(rec, Tg[0])), "elastic"
+    k = np.flatnonzero(f <= 0)
+    if not len(k):
+        return float(Tg[-1]), float(scale * sd_record_mm(rec, Tg[-1])), "capped"
+    k = int(k[0]); w = f[k - 1] / (f[k - 1] - f[k])
+    Ts = float(Tg[k - 1] + w * (Tg[k] - Tg[k - 1])); ds = float(dg[k - 1] + w * (dg[k] - dg[k - 1]))
+    return Ts, ds, ("elastic" if Ts <= T1_S * (1 + 1e-6) else "demand")
 def carrier(spec, rec):
     if isinstance(spec, (int, float)):
         return float(spec)
@@ -414,8 +456,10 @@ print("  wall : " + PERIOD_NOTE)
 for k in sorted(REC):
     print("  {}  T_m {:.3f} s  T_p {:.3f} s  PGA {:.3f} g  PGV {:.3f} m/s   wave A at {:.3f} s, wave B at {:.3f} s".format(
         k, REC[k]["Tm"], REC[k]["Tp"], REC[k]["pga"], REC[k]["pgv"], carrier(PERIOD_A, k), carrier(PERIOD_B, k)))
-print("  targets: Sd(T1 {:.4f}) and Sd(T_eff {:.4f}) at xi {:.2f}; PERIOD_A {}, PERIOD_B {}, cycles {}/{}, phase B {:+.0f}".format(
-    T1_S, TEFF_S, XI, PERIOD_A, PERIOD_B, CYCLES_A, CYCLES_B, PHASE_B))
+print("  targets: Sd(T1 {:.4f}) and Sd({}) at xi {:.2f}; PERIOD_A {}, PERIOD_B {}, cycles {}/{}, phase B {:+.0f}".format(
+    T1_S, "T_eff {:.4f}".format(TEFF_S) if TSTAR_RULE is None else
+    "T* per run: demand on the backbone secant, {:.4f}..{:.4f} s; wave A only if T* <= {:.0f} % above T1".format(
+        T1_S, TEFF_S, 100 * TSTAR_A_ONLY_TOL), XI, PERIOD_A, PERIOD_B, CYCLES_A, CYCLES_B, PHASE_B))
 print("=" * 78)
 
 # ============================ SIGNAL BUILDERS =======================
@@ -435,14 +479,19 @@ def pga_g(v):
     return float(np.max(np.abs(np.gradient(v, DELTA_T))) / 9.81) if len(v) > 1 else 0.0
 
 def build_signal(rec, scale):
-    Ts = [T1_S, TEFF_S]
-    tA = scale * sd_record_mm(rec, T1_S); tB = scale * sd_record_mm(rec, TEFF_S)
+    TB_, dstar, tmode = TEFF_S, float("nan"), "fixed"
+    if TSTAR_RULE == "demand_secant":
+        TB_, dstar, tmode = tstar(rec, scale)
+    Ts = [T1_S, TB_]
+    tA = scale * sd_record_mm(rec, T1_S); tB = scale * sd_record_mm(rec, TB_)
     uA, TgA = cycles(1.0, carrier(PERIOD_A, rec), CYCLES_A)
     uB, TgB = cycles(PHASE_B, carrier(PERIOD_B, rec), CYCLES_B)
     sA = sd_signal(uA, Ts) * 1e3; sB = sd_signal(uB, Ts) * 1e3          # mm per unit amplitude, at (T1, T_eff)
     VA0 = tA / sA[0]; VB0 = tB / sB[1]
     stages, it_n, resid = "A+B", 0, 0.0
-    if FIT_MODE == "separate":                   # each wave to its own target, no joint correction
+    if TSTAR_RULE == "demand_secant" and TB_ <= (1 + TSTAR_A_ONLY_TOL) * T1_S:
+        VA, VB, stages = VA0, 0.0, "A*"              # elastic demand: T* ~ T1, wave A alone
+    elif FIT_MODE == "separate":                 # each wave to its own target, no joint correction
         VA, VB, stages = VA0, VB0, "A+B sep"
     elif VA0 * sA[1] >= tB * (1 - 1e-6):        # wave A alone covers the T_eff target
         VA, VB, stages = VA0, 0.0, "A"
@@ -485,13 +534,15 @@ def build_signal(rec, scale):
     if pga > PGA_WARN_G: flags.append("table")
     if tot[0] / tA > LEAK_MAX: flags.append("leakA")
     if tot[1] / tB > LEAK_MAX: flags.append("leakB")
-    return dict(t=t, v=v, tA=tA, tB=tB, stages=stages, TgA=TgA, VA=VA, pgaA=pga_g(vA), TgB=TgB, VB=VB, pgaB=pga_g(vB),
+    return dict(t=t, v=v, tA=tA, tB=tB, TB=TB_, dstar=dstar, tmode=tmode, stages=stages, TgA=TgA, VA=VA, pgaA=pga_g(vA), TgB=TgB, VB=VB, pgaB=pga_g(vB),
                 pga=pga, pgv=float(np.max(np.abs(v))), SdA_tot=float(tot[0]), SdB_tot=float(tot[1]),
                 flags="|".join(flags) if flags else "ok", fit_iter=it_n, fit_resid=resid, table_s=float(t[-1]))
 
 def target_row(n, rec, sc, S):
     R = REC[rec]
-    return dict(run=n, record=rec, scale=sc, T1_s=round(T1_S, 4), Teff_s=round(TEFF_S, 4), Tm_s=round(R["Tm"], 4), Tp_s=round(R["Tp"], 4),
+    return dict(run=n, record=rec, scale=sc, T1_s=round(T1_S, 4), Teff_s=round(TEFF_S, 4),
+                Tstar_s=round(S["TB"], 4), dstar_mm=round(S["dstar"], 3) if S["dstar"] == S["dstar"] else "", tstar_mode=S["tmode"],
+                Tm_s=round(R["Tm"], 4), Tp_s=round(R["Tp"], 4),
                 flags=S["flags"], stages=S["stages"], target_A_mm=round(S["tA"], 3), target_B_mm=round(S["tB"], 3),
                 T_A_s=round(S["TgA"], 5), cyclesA=CYCLES_A, VampA_mps=round(S["VA"], 5), PGA_A_g=round(S["pgaA"], 4),
                 T_B_s=round(S["TgB"], 5), cyclesB=CYCLES_B, phaseB=int(PHASE_B), VampB_mps=round(S["VB"], 5), PGA_B_g=round(S["pgaB"], 4),
@@ -509,8 +560,8 @@ def write_table(path, lbl, S):
             f.write("{:.6f}\t{:.9e}\n".format(a_, b_))
 
 # ============================ PREFLIGHT: all 25 targets ==============
-print("{:>3} {:>5} {:>5} | {:>7} {:>7} {:>4} | {:>6} {:>7} {:>6} | {:>6} {:>7} {:>6} | {:>6} {:>7} {:>7} {:>7} {:>7} | flags".format(
-    "run", "rec", "s", "tgtA", "tgtB", "stg", "T_A", "VA", "pgaA", "T_B", "VB", "pgaB", "pga", "pga/rec", "SdA/tA", "SdB/tB", "pgv/rec"))
+print("{:>3} {:>5} {:>5} {:>6} | {:>7} {:>7} {:>4} | {:>6} {:>7} {:>6} | {:>6} {:>7} {:>6} | {:>6} {:>7} {:>7} {:>7} {:>7} | flags".format(
+    "run", "rec", "s", "T_B*", "tgtA", "tgtB", "stg", "T_A", "VA", "pgaA", "T_B", "VB", "pgaB", "pga", "pga/rec", "SdA/tA", "SdB/tB", "pgv/rec"))
 SIG = {}; FLAGGED = []
 with open(TARGETS_CSV, "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=TARGET_COLS); w.writeheader()
@@ -518,8 +569,8 @@ with open(TARGETS_CSV, "w", newline="") as f:
         S = build_signal(rec, sc); SIG[n] = S; row = target_row(n, rec, sc, S); w.writerow(row)
         if S["flags"] != "ok":
             FLAGGED.append(n)
-        print("{:>3} {:>5} {:>5.2f} | {:>7.2f} {:>7.2f} {:>4} | {:>6.3f} {:>7.4f} {:>6.3f} | {:>6.3f} {:>7.4f} {:>6.3f} | {:>6.3f} {:>7.2f} {:>7.2f} {:>7.2f} {:>7.2f} | {}".format(
-            n, rec, sc, S["tA"], S["tB"], S["stages"], S["TgA"], S["VA"], S["pgaA"], S["TgB"], S["VB"], S["pgaB"], S["pga"],
+        print("{:>3} {:>5} {:>5.2f} {:>6.3f} | {:>7.2f} {:>7.2f} {:>4} | {:>6.3f} {:>7.4f} {:>6.3f} | {:>6.3f} {:>7.4f} {:>6.3f} | {:>6.3f} {:>7.2f} {:>7.2f} {:>7.2f} {:>7.2f} | {}".format(
+            n, rec, sc, S["TB"], S["tA"], S["tB"], S["stages"], S["TgA"], S["VA"], S["pgaA"], S["TgB"], S["VB"], S["pgaB"], S["pga"],
             row["PGA_over_rec"], row["SdA_over_tgtA"], row["SdB_over_tgtB"], row["PGV_over_rec"], S["flags"]))
         write_table(os.path.join(OUT_DIR, run_label(n, rec, sc) + "_vel.txt"), run_label(n, rec, sc), S)
 print("-> {}  ({} runs, {} flagged: {})".format(TARGETS_CSV, len(SIG), len(FLAGGED), FLAGGED or "none"))
@@ -834,8 +885,8 @@ for run_no, rec, sc in PROTOCOL[last_done:]:
     S = SIG[run_no]; lbl = run_label(run_no, rec, sc)
     vel_path = os.path.join(OUT_DIR, lbl + "_vel.txt")
     print("\n" + "=" * 70)
-    print("Run {:02d}  {} x {:.2f}   targets Sd(T1 {:.3f}) {:.2f} mm, Sd(T_eff {:.3f}) {:.2f} mm   flags {}".format(
-          run_no, rec, sc, T1_S, S["tA"], TEFF_S, S["tB"], S["flags"]))
+    print("Run {:02d}  {} x {:.2f}   targets Sd(T1 {:.3f}) {:.2f} mm, Sd(T_B {:.3f}, {}) {:.2f} mm   flags {}".format(
+          run_no, rec, sc, T1_S, S["tA"], S["TB"], S["tmode"], S["tB"], S["flags"]))
     print("  wave A: T {:.4f}s x{}  Vamp {:.4f} m/s  PGA {:.2f} g".format(S["TgA"], CYCLES_A, S["VA"], S["pgaA"]))
     print("  wave B: T {:.4f}s x{}  Vamp {:.4f} m/s  PGA {:.2f} g   stages {}".format(S["TgB"], CYCLES_B, S["VB"], S["pgaB"], S["stages"]))
     print("  whole signal: Sd(T1) {:.3f} / Sd(T_eff) {:.3f} mm ; PGA {:.2f} g PGV {:.3f} m/s ; table {:.3f} s + tail {:.1f} s".format(
@@ -872,7 +923,7 @@ for run_no, rec, sc in PROTOCOL[last_done:]:
         "{:.2f} mm".format(resid) if resid is not None else "n/a",
         "{:.2f} kN".format(bs) if bs is not None else "n/a"))
     if peak is not None:
-        print("  achieved / Sd(T_eff) target = {:.2f}".format(peak / S["tB"]))
+        print("  achieved / wave-B target Sd(T_B) = {:.2f}".format(peak / S["tB"]))
     print("  T_achieved: half-cycle {}  FFT {}   (T1 {:.3f} s, T_eff {:.3f} s)".format(
         "{:.3f} s".format(T_hc) if T_hc else "n/a", "{:.3f} s".format(T_ff) if T_ff else "n/a", T1_S, TEFF_S))
 
