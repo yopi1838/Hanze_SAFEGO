@@ -1,0 +1,62 @@
+; =====================================================================
+; ANALYSIS_PART_I_MASON_zup_pk2_ft0p05_topfric.dat -- the zup_pk2_ft0p05 build (rigid blocks, large strain, glued
+;   joist pockets) with a FRICTION-ONLY top joint (7 Dec 2026). ONE change: the contacts between the steel loading
+;   beam T_B and the top course of the masonry.
+;   WHY: in the test the loading beam B "sits directly on top of the specimen" (Moshfeghi et al. 2024, Structures 66,
+;   106815, sec. 2.3): steel on brick, held down by the ~10.4 kN spring load, no mortar bond reported. The build gives
+;   that contact the mortar joint (mason_v12, tension 0.05 MPa, cohesion 0.2 MPa), i.e. the beam is glued to the
+;   wall. Here it gets Mohr-Coulomb with the SAME stiffness and friction as the joints and NO tension and NO cohesion:
+;   the top course can lift off and slide under the beam, as a dry steel-on-brick contact would.
+;   Expected: the glued pushovers carry at most ~5.6 kN through the top joint, below the friction capacity
+;   (~tan 36 deg x 12.4 kN = ~9 kN), so sliding should not start in the pushover; the change mainly removes the
+;   bond (tension, cohesion) at the top. A check of the documented setup, not a calibration.
+;   T_B itself is unchanged: horizontal velocity fixed (pushover) / driven with the table (dynamic), rotation about
+;   the wall's long axis (X) free, rotation about Y and Z fixed in the build, spring force -10350 N.
+;   New contacts forming at the top joint in large strain get the same set (material-table add: jmodel and property
+;   in ONE command, as the unclamp build -- 3DEC refuses an entry without a model).
+;   Built FROM the zup_pk2_ft0p05 save (FISH kn, ks, friction, check_vertical_loads come with it); static settle.
+;   Output: Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfric.sav
+; =====================================================================
+model restore 'Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05'
+block contact group 'TopFric' slot 'topfric' range group-intersection 'T_B' 'Masonry'
+fish define top_joint_check(gname, gslot)
+    ; every local declared ONCE, at the top
+    local n = 0
+    local fn = 0.0
+    local cmin = 1e30
+    local cmax = -1e30
+    local tmin = 1e30
+    local tmax = -1e30
+    local cx = null
+    local sc = null
+    loop foreach cx block.contact.list
+        if block.contact.isgroup(cx, gname, gslot) then
+            loop foreach sc block.contact.subcontactlist(cx)
+                fn = fn + block.subcontact.force.norm(sc)
+                n = n + 1
+                cmin = math.min(cmin, block.subcontact.prop(sc, 'cohesion'))
+                cmax = math.max(cmax, block.subcontact.prop(sc, 'cohesion'))
+                tmin = math.min(tmin, block.subcontact.prop(sc, 'tension'))
+                tmax = math.max(tmax, block.subcontact.prop(sc, 'tension'))
+            endloop
+        endif
+    endloop
+    io.out('  ' + gname + ': ' + string(n) + ' subcontacts, sum normal force ' + string(fn) + ' N, cohesion ' + string(cmin) + '-' + string(cmax) + ' Pa, tension ' + string(tmin) + '-' + string(tmax) + ' Pa')
+    io.out('  friction capacity of the top joint ~ ' + string(fn * math.tan(friction * math.pi / 180.0)) + ' N (sum normal force x tan friction)')
+    if n = 0 then
+        system.error = 'TOPFRIC: contact group ' + gname + ' is empty -- no T_B-Masonry contacts found'
+    endif
+    top_joint_check = n
+end
+[io.out('--- top joint BEFORE (glued: mason, tension and cohesion of the joints) ---')]
+[top_joint_check('TopFric', 'topfric')]
+block contact jmodel assign mohr range group 'TopFric' slot 'topfric'
+block contact property stiffness-normal [kn] stiffness-shear [ks] ...
+    friction [friction] cohesion 0 tension 0 range group 'TopFric' slot 'topfric'
+block contact material-table add jmodel mohr property stiffness-normal [kn] stiffness-shear [ks] ...
+    friction [friction] cohesion 0 tension 0 range group-intersection 'T_B' 'Masonry' position-z 2.57 2.59
+model solve ratio 5e-8
+[io.out('--- top joint AFTER the static settle: cohesion 0, tension 0; normal force ~ spring load + beam weight ---')]
+[top_joint_check('TopFric', 'topfric')]
+[check_vertical_loads]
+model save 'Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfric'
