@@ -1,0 +1,56 @@
+# -*- coding: ascii -*-
+"""
+r2sens_jobs.py -- sensitivity of Route 2 (T_p / T_m, d_u 30 mm, 1.5 % Maxwell) to wave B's PERIOD and AMPLITUDE, on a
+single record: HU12 runs 17-21, where the surrogate departs from the record (7 Dec 2026, meeting with Ihsan and Eleni).
+Not called directly: the wrappers set VARIANT and exec this file; each variant runs in its own 3DEC session.
+
+    run_r2sens_base.py     wave B as the baseline (T_m, Sd(T_eff)): the reference from the same start state
+    run_r2sens_Tm070.py    wave B period  = 0.7 x T_m   (0.146 s for HU12), sized to Sd(T_eff) as before
+    run_r2sens_Tm130.py    wave B period  = 1.3 x T_m   (0.271 s)
+    run_r2sens_SdB070.py   wave B target  = 0.7 x s x Sd_record(T_eff), period T_m
+    run_r2sens_SdB130.py   wave B target  = 1.3 x s x Sd_record(T_eff), period T_m
+Everything else as the baseline r2sep_TpTm_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05 (glued f_t 0.05 build, large strain,
+1.5 % Maxwell, wave A at T_p sized to Sd(T1), FIT_MODE "separate", GATE "flag", d_u 30 mm -> T_eff 0.3596 s).
+START STATE (changed 7 Dec 2026): STRATEGY F's save after run 16 on the same build (f_t 0.05 MPa, glued, 1.5 % Maxwell,
+stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav), so every variant and the record (Strategy F runs 17-21)
+start from the SAME wall: the comparison is surrogate vs record, run by run. T_B's rotation-y/z are freed as in
+Strategy F (FREE_TB_ROTATIONS True). runs 17-21 (HU12 x 4.0 ... 6.0) are computed. Changing T_m by 30 % changes the amplitude wave B needs to
+keep its Sd(T_eff) target; changing the target changes only the amplitude.
+OUT_DIR: r2sens_TpTm_du30mm_<variant>_fromSF16_r17to21_LS_MAXWELL15_zup_pk2_ft0p05   (resumes from its own checkpoint)
+Needs route2_Tm_ihsan_full25_3dec_zup.py with PERIOD_B_FACTOR / TARGET_B_FACTOR (7 Dec 2026) and the Strategy F save
+stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav (on the workstation).
+"""
+import os, re
+
+VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB070": (1.0, 0.7), "SdB130": (1.0, 1.3)}
+VARIANT = globals().get("VARIANT")
+PREFLIGHT_ONLY = globals().get("PREFLIGHT_ONLY", False)
+if VARIANT not in VARIANTS:
+    raise RuntimeError("r2sens_jobs.py: VARIANT must be one of {} (got {!r})".format(sorted(VARIANTS), VARIANT))
+START_SAVE = "stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav"
+CFG = dict(PREFLIGHT_ONLY=PREFLIGHT_ONLY, BUILD="zup_pk2_ft0p05", DAMP_PCT=1.5, PERIOD_A="Tp", PERIOD_B="Tm",
+           FIT_MODE="separate", GATE="flag", DU_FIXED_MM=30.0, TSTAR_RULE=None,
+           PERIOD_B_FACTOR=VARIANTS[VARIANT][0], TARGET_B_FACTOR=VARIANTS[VARIANT][1],
+           RESUME_AFTER=16, RESUME_SAVE=START_SAVE, STOP_AFTER=21, FREE_TB_ROTATIONS=True,
+           OUT_DIR="r2sens_TpTm_du30mm_{}_fromSF16_r17to21_LS_MAXWELL15_zup_pk2_ft0p05".format(VARIANT))
+DRIVER = "route2_Tm_ihsan_full25_3dec_zup.py"
+TAG = "# [r2sens {}]".format(VARIANT)
+
+
+def set_last(src, name, val):
+    hits = list(re.finditer(r"^{}[ \t]*=.*$".format(re.escape(name)), src, re.M))
+    if not hits:
+        raise RuntimeError("{}: no config line '{} = ...' (old driver? it needs PERIOD_B_FACTOR / TARGET_B_FACTOR)".format(DRIVER, name))
+    m = hits[-1]
+    return src[:m.start()] + "{} = {!r}   {}".format(name, val, TAG) + src[m.end():]
+
+
+if not PREFLIGHT_ONLY and not os.path.isfile(CFG["RESUME_SAVE"]):
+    raise RuntimeError("Strategy F save not found: {} (run on the workstation that holds the Strategy F run)".format(CFG["RESUME_SAVE"]))
+with open(DRIVER) as f:
+    _src = f.read()
+for _k, _v in CFG.items():
+    _src = set_last(_src, _k, _v)
+print("[r2sens {}] wave B period x{}, target x{}; runs 17-21 from {} -> {}".format(
+    VARIANT, CFG["PERIOD_B_FACTOR"], CFG["TARGET_B_FACTOR"], CFG["RESUME_SAVE"], CFG["OUT_DIR"]))
+exec(compile(_src, "{} [sens {}]".format(DRIVER, VARIANT), "exec"), {"__name__": "__main__", "__file__": os.path.abspath(DRIVER)})

@@ -189,6 +189,8 @@ TEFF_S_OVERRIDE = None            # s, or None to compute
 PERIOD_A   = "Tp"                 # "Tm" | "Tp" | "T1" | "Teff" | number (s)   -- default: record T_p (preflight 22 Oct)
 PERIOD_B   = "Tm"                 #   wave B at the record's T_m. "Tp": Ihsan's T_p/T_p pair; "Teff": see the header
 CYCLES_A, CYCLES_B = 1, 1
+PERIOD_B_FACTOR  = 1.0            # sensitivity (7 Dec 2026): wave B's period = PERIOD_B x this (0.7 / 1.3: T_m -/+ 30 %)
+TARGET_B_FACTOR  = 1.0            # sensitivity (7 Dec 2026): wave B's target = this x s x Sd_record(T_B) (0.7 / 1.3)
 FIT_MODE   = "separate"           # "separate" (2 Nov, default): each wave sized ON ITS OWN to its own target -- wave A to
                                   #   Sd(T1), wave B to Sd(T_eff) -- then joined (A, then B); the combined signal's Sd at
                                   #   T1 and T_eff is logged (SdA_over_tgtA / SdB_over_tgtB) but not corrected.
@@ -483,9 +485,9 @@ def build_signal(rec, scale):
     if TSTAR_RULE == "demand_secant":
         TB_, dstar, tmode = tstar(rec, scale)
     Ts = [T1_S, TB_]
-    tA = scale * sd_record_mm(rec, T1_S); tB = scale * sd_record_mm(rec, TB_)
+    tA = scale * sd_record_mm(rec, T1_S); tB = TARGET_B_FACTOR * scale * sd_record_mm(rec, TB_)
     uA, TgA = cycles(1.0, carrier(PERIOD_A, rec), CYCLES_A)
-    uB, TgB = cycles(PHASE_B, carrier(PERIOD_B, rec), CYCLES_B)
+    uB, TgB = cycles(PHASE_B, carrier(PERIOD_B, rec) * PERIOD_B_FACTOR, CYCLES_B)
     sA = sd_signal(uA, Ts) * 1e3; sB = sd_signal(uB, Ts) * 1e3          # mm per unit amplitude, at (T1, T_eff)
     VA0 = tA / sA[0]; VB0 = tB / sB[1]
     stages, it_n, resid = "A+B", 0, 0.0
@@ -844,7 +846,7 @@ def save_ckpt(last, summary):
                    "periods": PERIOD_NOTE, "T1_s": T1_S, "Teff_s": TEFF_S, "period_A": str(PERIOD_A), "period_B": str(PERIOD_B),
                    "branches": {k: {q: v[q] for q in ("K", "Fy", "Dy", "dmax", "T1", "Teff", "du", "Fdu") if q in v} for k, v in BRANCHES.items()},
                    "backbone_combine": BACKBONE_COMBINE, "f_source": F_SOURCE,
-                   "cycles": [CYCLES_A, CYCLES_B], "xi": XI, "Tm_s": {k: REC[k]["Tm"] for k in REC}}, f, indent=1)
+                   "cycles": [CYCLES_A, CYCLES_B], "xi": XI, "period_B_factor": PERIOD_B_FACTOR, "target_B_factor": TARGET_B_FACTOR, "Tm_s": {k: REC[k]["Tm"] for k in REC}}, f, indent=1)
 
 # ============================ CHECKPOINT =============================
 it.command("python-reset-state false")
