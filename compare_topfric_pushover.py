@@ -2,10 +2,10 @@
 """compare_topfric_pushover.py -- the friction-only top joint (loading beam on the wall: mohr, no tension, no cohesion)
 against the glued top joint of the zup_pk2_ft0p05 build (rigid blocks, large strain, glued pockets), pushovers to
 80 mm against the tests and the rigid three-hinge model; plus the shear carried through the top joint against its
-friction capacity. Linear axes. 7 Dec 2026.
+friction capacity. Linear axes. 7 Dec 2026; 8 Dec: + the near-frictionless top joint (topfr1, friction 1 deg).
 
 Run from the Hanze_SAFEGO root:  python compare_topfric_pushover.py
-Reads   pushover_results_v5zup_pk2_ft0p05{,_topfric}_TopMason/pushover_{pos,neg}.csv
+Reads   pushover_results_v5zup_pk2_ft0p05{,_topfric,_topfr1}_TopMason/pushover_{pos,neg}.csv (missing cases are skipped)
         pushover_pocket_compare/test_envelope_wall_only.csv, pushover_pocket_compare/mech_curves.csv
 Uses read() and metrics() of compare_unclamp_pushover.py (must sit next to this file). Force = |a| x m_tot.
 Output: pushover_topfric_compare/fig_topfric_pushover.png, topfric_pushover_metrics.csv
@@ -20,10 +20,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compare_unclamp_pushover as U     # noqa: E402
 
 CASES = [("glued top joint", "pushover_results_v5zup_pk2_ft0p05_TopMason", "#0F766E"),
-         ("friction-only top joint", "pushover_results_v5zup_pk2_ft0p05_topfric_TopMason", "#C2410C")]
+         ("friction-only top joint (36 deg)", "pushover_results_v5zup_pk2_ft0p05_topfric_TopMason", "#C2410C"),
+         ("near-frictionless top joint (1 deg)", "pushover_results_v5zup_pk2_ft0p05_topfr1_TopMason", "#1D4ED8")]
 OUT = os.environ.get("SAFEGO_OUT", "pushover_topfric_compare")
 N_TOP_KN = 10.35 + 213.0 * 9.81 / 1e3    # spring load + loading beam weight (approx.; the build prints the real sum)
 MU = np.tan(np.radians(36.0))            # friction of the joints (mat_case.dat)
+MU1 = np.tan(np.radians(1.0))            # topfr1
 
 
 def f_top(path):
@@ -54,9 +56,9 @@ def main():
         print(r)
     for side in ("pos", "neg"):
         g = [r for r in rows if r["side"] == side]
-        if len(g) == 2:
-            print("{}: friction-only / glued  K_init {:.2f}  F_peak {:.2f}  F_10mm {:.2f}  F_20mm {:.2f}".format(
-                side, *(g[1][k] / g[0][k] for k in ("K_init_kN_per_mm", "F_peak_kN", "F_10mm", "F_20mm"))))
+        for r in g[1:]:
+            print("{}: {} / glued  K_init {:.2f}  F_peak {:.2f}  F_10mm {:.2f}  F_20mm {:.2f}".format(
+                side, r["case"], *(r[k] / g[0][k] for k in ("K_init_kN_per_mm", "F_peak_kN", "F_10mm", "F_20mm"))))
     print("top-joint friction capacity ~ {:.1f} kN (tan 36 deg x {:.1f} kN)".format(MU * N_TOP_KN, N_TOP_KN))
 
     env = list(csv.DictReader(open(U.P(U.ENV))))
@@ -90,7 +92,8 @@ def main():
             t = top.get((key, side))
             if t is not None:
                 a.plot(t[0], t[1], color=col, lw=2.6, label=key)
-        a.axhline(MU * N_TOP_KN, color="#6B7280", lw=1.4, ls=(0, (6, 3)), label="friction capacity, approx.")
+        a.axhline(MU * N_TOP_KN, color="#6B7280", lw=1.4, ls=(0, (6, 3)), label="friction capacity, 36 deg (approx.)")
+        a.axhline(MU1 * N_TOP_KN, color="#1D4ED8", lw=1.2, ls=":", label="friction capacity, 1 deg (approx.)")
         a.set_xlim(0, 80); a.set_ylim(0, 12)
         a.set_xlabel("|d| at 2.06 m (mm)", color=U.MUT); a.set_ylabel("|F_top| (kN)", color=U.MUT)
         a.set_title("Shear through the top joint ({} push)".format("positive" if sgn > 0 else "negative"),
@@ -100,7 +103,7 @@ def main():
     for a in ax.flat:
         a.grid(color=U.GRID, lw=0.7); a.set_axisbelow(True)
         for sp in ("top", "right"): a.spines[sp].set_visible(False)
-    fig.suptitle("pk2 f_t 0.05, rigid blocks, large strain: glued vs friction-only top joint against US-1, US-2 and the "
+    fig.suptitle("pk2 f_t 0.05, rigid blocks, large strain: top joint glued / friction 36 deg / friction 1 deg against US-1, US-2 and the "
                  "three-hinge model (force = |a| m_tot)", color=U.INK)
     fig.tight_layout(); fig.savefig(os.path.join(OUT, "fig_topfric_pushover.png"), dpi=130)
     print("-> " + OUT)

@@ -1,0 +1,60 @@
+; =====================================================================
+; ANALYSIS_PART_I_MASON_zup_pk2_ft0p05_topfr1.dat -- the zup_pk2_ft0p05 build (rigid blocks, large strain, glued joist
+;   pockets) with a NEAR-FRICTIONLESS top joint (8 Dec 2026). ONE change: the contacts between the steel loading beam
+;   T_B and the top course: Mohr-Coulomb, same stiffness, NO tension, NO cohesion, friction 1 DEGREE (as the joists'
+;   roller supports of this build).
+;   WHY: the friction-only top joint (topfric, friction 36 deg) gave the same pushover as the glued one: the top joint
+;   carries at most ~5.6 kN, below its ~9 kN friction capacity, so it never slides. Ihsan: under excitation the top
+;   beam moves like a pendulum, i.e. the top of the wall is NOT held horizontally as rigidly as the model holds it.
+;   With 1 deg the top joint can carry only ~0.2 kN of shear (tan 1 deg x ~12.4 kN): the wall's top is practically
+;   free to move horizontally under the beam while the beam still applies the ~10.4 kN vertical load. A BOUNDING case
+;   (free top) for the rigid top of the build (driven T_B, glued joint): the test should lie between the two.
+;   It does not model the pendulum itself (beam swinging with the wall top on its rods); if this bound moves the model
+;   toward the tests, the next step is a T_B released horizontally on a spring.
+;   T_B itself is unchanged (horizontal velocity fixed / driven, rotation about X free, spring force -10350 N).
+;   New contacts at the top joint in large strain get the same set (material-table add, jmodel and property together).
+;   Built FROM the zup_pk2_ft0p05 save; static settle.  Output: Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfr1.sav
+; =====================================================================
+model restore 'Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05'
+block contact group 'TopFr1' slot 'topfr1' range group-intersection 'T_B' 'Masonry'
+fish define top_joint_check(gname, gslot)
+    ; every local declared ONCE, at the top
+    local n = 0
+    local fn = 0.0
+    local cmin = 1e30
+    local cmax = -1e30
+    local tmin = 1e30
+    local tmax = -1e30
+    local cx = null
+    local sc = null
+    loop foreach cx block.contact.list
+        if block.contact.isgroup(cx, gname, gslot) then
+            loop foreach sc block.contact.subcontactlist(cx)
+                fn = fn + block.subcontact.force.norm(sc)
+                n = n + 1
+                cmin = math.min(cmin, block.subcontact.prop(sc, 'cohesion'))
+                cmax = math.max(cmax, block.subcontact.prop(sc, 'cohesion'))
+                tmin = math.min(tmin, block.subcontact.prop(sc, 'tension'))
+                tmax = math.max(tmax, block.subcontact.prop(sc, 'tension'))
+            endloop
+        endif
+    endloop
+    io.out('  ' + gname + ': ' + string(n) + ' subcontacts, sum normal force ' + string(fn) + ' N, cohesion ' + string(cmin) + '-' + string(cmax) + ' Pa, tension ' + string(tmin) + '-' + string(tmax) + ' Pa')
+    io.out('  friction capacity of the top joint ~ ' + string(fn * math.tan(1.0 * math.pi / 180.0)) + ' N (sum normal force x tan 1 deg)')
+    if n = 0 then
+        system.error = 'TOPFR1: contact group ' + gname + ' is empty -- no T_B-Masonry contacts found'
+    endif
+    top_joint_check = n
+end
+[io.out('--- top joint BEFORE (glued: mason, tension and cohesion of the joints) ---')]
+[top_joint_check('TopFr1', 'topfr1')]
+block contact jmodel assign mohr range group 'TopFr1' slot 'topfr1'
+block contact property stiffness-normal [kn] stiffness-shear [ks] ...
+    friction 1.0 cohesion 0 tension 0 range group 'TopFr1' slot 'topfr1'
+block contact material-table add jmodel mohr property stiffness-normal [kn] stiffness-shear [ks] ...
+    friction 1.0 cohesion 0 tension 0 range group-intersection 'T_B' 'Masonry' position-z 2.57 2.59
+model solve ratio 5e-8
+[io.out('--- top joint AFTER the static settle: friction 1 deg, cohesion 0, tension 0; normal force ~ spring load + beam weight ---')]
+[top_joint_check('TopFr1', 'topfr1')]
+[check_vertical_loads]
+model save 'Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfr1'
