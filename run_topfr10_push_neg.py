@@ -1,0 +1,10 @@
+# -*- coding: ascii -*-
+# run_topfr10_push_neg.py -- pk2 f_t 0.05 rigid build, large strain, glued joist pockets, FELT-LIKE top joint
+# (loading beam on the wall: mohr, friction 10 deg, no tension, no cohesion; 9 Dec 2026): JOB "push-".
+# One 3DEC session per direction; both can run at the same time (pocket_jobs.py: the first builds the save from
+# ANALYSIS_PART_I_MASON_zup_pk2_ft0p05_topfr10.dat, the other waits).
+# Output: pushover_results_v5zup_pk2_ft0p05_topfr10_TopMason/pushover_neg.csv
+# 3DEC 9, Hanze_SAFEGO folder:  program call 'run_topfr10_push_neg.py'
+POCKET = "topfr10"
+JOB = "push-"
+exec(compile(open("pocket_jobs.py").read(), "pocket_jobs.py", "exec"))
