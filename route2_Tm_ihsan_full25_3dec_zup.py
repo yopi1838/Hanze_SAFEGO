@@ -785,7 +785,11 @@ block free rotation-z range group 'T_B'
     if abs(fy + SPRING_FORCE_N) > 0.02 * SPRING_FORCE_N:
         raise RuntimeError("applied force on T_B is {:.1f} N, expected {:.1f}: wrong save?".format(fy, -SPRING_FORCE_N))
     if VERIFY_BUILD:
-        audit_props(state_source, strict=True)
+        # strict (stop on a mismatch) only for the undamaged build save. A resume / checkpoint save carries the damage of
+        # the earlier runs: cracked joints hold zero tension and cohesion and some kn lie below the build value, so its properties differ
+        # from the build values by design (18 % after Strategy F run 16). Those are reported, not stopped on (10 Dec 2026;
+        # until then the read-back FISH failed to compile and the check was silently skipped on every save).
+        audit_props(state_source, strict=state_source.startswith("base:"))
     print("setup: large-strain {}, damping '{}', state from {}".format("on" if LARGE_STRAIN else "off", MAXWELL_CMD or "none", state_source))
 
 def save_path(n):
