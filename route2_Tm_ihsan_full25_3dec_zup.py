@@ -184,6 +184,11 @@ TSTAR_A_ONLY_TOL = 0.10           # demand_secant: T* within this fraction of T1
 TSTAR_N_GRID   = 4000             # demand_secant: displacement grid of the T* search (0.01 mm .. d_u)
 T1_S_OVERRIDE  = None             # s, or None to compute
 TEFF_S_OVERRIDE = None            # s, or None to compute
+T_EFF_DEF      = "secant"         # "secant": T_eff = secant period at d_u, 2 pi sqrt(L d_u / F(d_u)) (until 9 Dec 2026)
+                                  # "bilinear" (9 Dec 2026): T_eff = T_bil, the period of the EC8 Annex B (N2, Fajfar 2000)
+                                  #   elastic-perfectly plastic idealisation of the backbone up to d_m = d_u: F_y* = peak force,
+                                  #   d_y* = 2 (d_m - E_m / F_y*) (equal energy), T_bil = 2 pi sqrt(L d_y* / F_y*). It goes with
+                                  #   the 5 % spectrum (equal-displacement rule); the secant at d_u would need ~15-25 % damping.
 
 # ---- signal ----------------------------------------------------------------------------
 PERIOD_A   = "Tp"                 # "Tm" | "Tp" | "T1" | "Teff" | number (s)   -- default: record T_p (preflight 22 Oct)
@@ -202,6 +207,8 @@ if "{}" in OUT_DIR:                # the default name, completed now that PERIOD
         OUT_DIR = OUT_DIR.replace("r2_", "r2sep_", 1)    # e.g. r2sep_TpTp_du80_full25_LS_MAXWELL50_zup_pk2_ft0p05
     if TSTAR_RULE == "demand_secant":
         OUT_DIR = OUT_DIR.replace("_du", "_dstar_du", 1)  # e.g. r2sep_TpTm_dstar_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05
+    if T_EFF_DEF == "bilinear":
+        OUT_DIR = OUT_DIR.replace("_du", "_bil_du", 1)    # e.g. r2sep_TpTm_bil_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05
     if T_EFF_RULE == "model_du_secant" and DU_FIXED_MM:
         OUT_DIR = OUT_DIR.replace("_du80_", "_du{:g}mm_".format(DU_FIXED_MM))
     elif T_EFF_RULE != "model_du_secant" or abs(DU_DROP - 0.8) > 1e-9 or DU_REFERENCE != "peak":
@@ -404,6 +411,27 @@ else:
                     100 * DU_DROP) if b.get("in_jump") else ""))
         elif D_U_MM > b["dmax"]:
             print("    (d_u {:.1f} mm is beyond this branch's last point {:.1f} mm: F_y is taken as the plateau)".format(D_U_MM, b["dmax"]))
+
+if T_EFF_DEF not in ("secant", "bilinear"):
+    raise RuntimeError("T_EFF_DEF must be 'secant' or 'bilinear'")
+TEFF_SECANT_S = TEFF_S
+if T_EFF_DEF == "bilinear":
+    # EC8 Annex B (N2): elastic-perfectly plastic idealisation of the backbone (mean of the branches, or one) up to d_m = d_u
+    if not BRANCHES or TEFF_S_OVERRIDE is not None:
+        raise RuntimeError("T_EFF_DEF 'bilinear' needs the pushover branches and no TEFF_S_OVERRIDE")
+    _dm = DU if (DU == DU and DU > 0) else min(b["dmax"] for b in BRANCHES.values())
+    _dg = np.linspace(0.0, _dm, 6001)
+    _use = ("pos", "neg") if BB_MODE == "mean" else (BB_MODE,)
+    _Fg = np.mean([np.interp(_dg, BRANCHES[b]["curve"][0], BRANCHES[b]["curve"][1], left=0.0) for b in _use], axis=0)
+    _Em = float(np.sum(0.5 * (_Fg[1:] + _Fg[:-1]) * np.diff(_dg)))     # kN mm, area under the backbone to d_m
+    BIL_FY = float(np.max(_Fg)); BIL_DY = 2.0 * (_dm - _Em / BIL_FY); BIL_DM = float(_dm)
+    if not (0.0 < BIL_DY < _dm):
+        raise RuntimeError("bilinear idealisation failed: d_y* {:.2f} mm outside (0, {:.1f}) mm".format(BIL_DY, _dm))
+    TEFF_S = 2 * math.pi * math.sqrt(M_EFF_KG * BIL_DY * 1e-3 / (BIL_FY * 1e3))
+    PERIOD_NOTE += ("; T_eff = T_bil (EC8 Annex B, N2) on the {} backbone to d_m {:.1f} mm: F_y* {:.2f} kN, E_m {:.1f} kN mm, "
+                    "d_y* {:.2f} mm -> T_bil {:.4f} s (secant at d_u: {:.4f} s)").format(BB_MODE, _dm, BIL_FY, _Em, BIL_DY, TEFF_S, TEFF_SECANT_S)
+    print("  T_eff = T_bil {:.4f} s  (EC8 N2 bilinear: F_y* {:.2f} kN, d_y* {:.2f} mm, d_m {:.1f} mm; secant at d_u was {:.4f} s)".format(
+        TEFF_S, BIL_FY, BIL_DY, _dm, TEFF_SECANT_S))
 
 # ============================ RECORDS: spectra, T_m, T_p, PGA/PGV =====
 SPEC, REC = {}, {}
@@ -680,6 +708,7 @@ def define_chk_fish():
     global FISH_OK
     FISH_OK = True
     try:
+        it.command("[global chk_tol = {:g}]".format(PROP_TOL))   # chk_props uses it: must exist before the function compiles
         it.command(FISH_SRC)
     except Exception as e:
         FISH_OK = False

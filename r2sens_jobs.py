@@ -9,6 +9,7 @@ Not called directly: the wrappers set VARIANT and exec this file; each variant r
     run_r2sens_Tm130.py    wave B period  = 1.3 x T_m   (0.271 s)
     run_r2sens_SdB070.py   wave B target  = 0.7 x s x Sd_record(T_eff), period T_m
     run_r2sens_SdB130.py   wave B target  = 1.3 x s x Sd_record(T_eff), period T_m
+    run_r2sens_bil.py      wave B target  = Sd(T_bil) (EC8 N2 bilinear, 0.172 s), JOINT fit, runs 17-25 (10 Dec 2026)
 Everything else as the baseline r2sep_TpTm_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05 (glued f_t 0.05 build, large strain,
 1.5 % Maxwell, wave A at T_p sized to Sd(T1), FIT_MODE "separate", GATE "flag", d_u 30 mm -> T_eff 0.3596 s).
 START STATE (changed 7 Dec 2026): STRATEGY F's save after run 16 on the same build (f_t 0.05 MPa, glued, 1.5 % Maxwell,
@@ -22,7 +23,12 @@ stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav (on the workstation
 """
 import os, re
 
-VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB070": (1.0, 0.7), "SdB130": (1.0, 1.3)}
+VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB070": (1.0, 0.7), "SdB130": (1.0, 1.3),
+            "bil": (1.0, 1.0)}
+# "bil" (10 Dec 2026): wave B at T_m sized to Sd(T_bil), the EC8 N2 equal-energy bilinear period of the mean glued
+# pushover (0.172 s), both waves fitted JOINTLY (run_r2_TpTm_bil_zup.py, preflight r2bil_preflight/), and continued to
+# run 25 so FR76 (runs 22-25, where the joint fit drops wave B) is tested from the same Strategy F state.
+EXTRA = {"bil": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", STOP_AFTER=25)}
 VARIANT = globals().get("VARIANT")
 PREFLIGHT_ONLY = globals().get("PREFLIGHT_ONLY", False)
 if VARIANT not in VARIANTS:
@@ -31,8 +37,9 @@ START_SAVE = "stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav"
 CFG = dict(PREFLIGHT_ONLY=PREFLIGHT_ONLY, BUILD="zup_pk2_ft0p05", DAMP_PCT=1.5, PERIOD_A="Tp", PERIOD_B="Tm",
            FIT_MODE="separate", GATE="flag", DU_FIXED_MM=30.0, TSTAR_RULE=None,
            PERIOD_B_FACTOR=VARIANTS[VARIANT][0], TARGET_B_FACTOR=VARIANTS[VARIANT][1],
-           RESUME_AFTER=16, RESUME_SAVE=START_SAVE, STOP_AFTER=21, FREE_TB_ROTATIONS=True,
-           OUT_DIR="r2sens_TpTm_du30mm_{}_fromSF16_r17to21_LS_MAXWELL15_zup_pk2_ft0p05".format(VARIANT))
+           RESUME_AFTER=16, RESUME_SAVE=START_SAVE, STOP_AFTER=21, FREE_TB_ROTATIONS=True)
+CFG.update(EXTRA.get(VARIANT, {}))
+CFG["OUT_DIR"] = "r2sens_TpTm_du30mm_{}_fromSF16_r17to{}_LS_MAXWELL15_zup_pk2_ft0p05".format(VARIANT, CFG["STOP_AFTER"])
 DRIVER = "route2_Tm_ihsan_full25_3dec_zup.py"
 TAG = "# [r2sens {}]".format(VARIANT)
 
@@ -51,6 +58,7 @@ with open(DRIVER) as f:
     _src = f.read()
 for _k, _v in CFG.items():
     _src = set_last(_src, _k, _v)
-print("[r2sens {}] wave B period x{}, target x{}; runs 17-21 from {} -> {}".format(
-    VARIANT, CFG["PERIOD_B_FACTOR"], CFG["TARGET_B_FACTOR"], CFG["RESUME_SAVE"], CFG["OUT_DIR"]))
+print("[r2sens {}] wave B period x{}, target x{}, T_eff {}, fit {}; runs 17-{} from {} -> {}".format(
+    VARIANT, CFG["PERIOD_B_FACTOR"], CFG["TARGET_B_FACTOR"], CFG.get("T_EFF_DEF", "secant"), CFG["FIT_MODE"],
+    CFG["STOP_AFTER"], CFG["RESUME_SAVE"], CFG["OUT_DIR"]))
 exec(compile(_src, "{} [sens {}]".format(DRIVER, VARIANT), "exec"), {"__name__": "__main__", "__file__": os.path.abspath(DRIVER)})
