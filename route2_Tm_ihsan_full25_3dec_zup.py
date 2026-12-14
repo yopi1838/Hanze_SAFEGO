@@ -196,6 +196,13 @@ PERIOD_B   = "Tm"                 #   wave B at the record's T_m. "Tp": Ihsan's 
 CYCLES_A, CYCLES_B = 1, 1
 PERIOD_B_FACTOR  = 1.0            # sensitivity (7 Dec 2026): wave B's period = PERIOD_B x this (0.7 / 1.3: T_m -/+ 30 %)
 TARGET_B_FACTOR  = 1.0            # sensitivity (7 Dec 2026): wave B's target = this x s x Sd_record(T_B) (0.7 / 1.3)
+SIZE_MODE  = "point"              # "point": the amplitudes meet Sd at T1 and T_B (as before).
+                                  # "band" (14 Dec 2026): after that, the WHOLE signal (both waves) is scaled by ONE factor
+                                  #   k = exp(mean(log(Sd_record / Sd_signal))) over T1..T_B (BAND_DT grid, 5 % = XI), so the
+                                  #   signal's log-mean Sd over the band equals the record's. Same one-step linear rescale as
+                                  #   the spectrum-matched sine (Smyrou & Bal 2025), with a band ratio in place of the point
+                                  #   ratio at T1. k is scale-free (one value per record); it is written into "stages".
+BAND_DT    = 0.005                # s, period step of the band T1..T_B for SIZE_MODE "band"
 FIT_MODE   = "separate"           # "separate" (2 Nov, default): each wave sized ON ITS OWN to its own target -- wave A to
                                   #   Sd(T1), wave B to Sd(T_eff) -- then joined (A, then B); the combined signal's Sd at
                                   #   T1 and T_eff is logged (SdA_over_tgtA / SdB_over_tgtB) but not corrected.
@@ -554,6 +561,16 @@ def build_signal(rec, scale):
         if resid > 1e-3:
             print("  ** joint fit did not converge (resid {:.2e}); amplitudes are the last iterate".format(resid))
         VA, VB = float(np.exp(x[0])), float(np.exp(x[1]))
+    if SIZE_MODE == "band":                      # one common factor on both waves: band log-mean Sd = record's
+        vv = join(VA * uA, VB * uB) if VA > 0 else VB * uB
+        Tb = np.arange(T1_S, TB_ + 0.5 * BAND_DT, BAND_DT)
+        s_sig = sd_signal(vv, Tb) * 1e3
+        s_rec = scale * np.interp(Tb, SPEC[rec][0], SPEC[rec][1])
+        kband = float(np.exp(np.mean(np.log(s_rec / s_sig))))
+        VA, VB = VA * kband, VB * kband
+        stages = "{} band k{:.3f}".format(stages, kband)
+    elif SIZE_MODE != "point":
+        raise RuntimeError("SIZE_MODE must be 'point' or 'band' (got {!r})".format(SIZE_MODE))
     vA = VA * uA if VA > 0 else np.zeros(0); vB = VB * uB if VB > 0 else np.zeros(0)
     v = join(vA, vB) if len(vA) else vB
     t = np.arange(len(v)) * DELTA_T

@@ -24,7 +24,7 @@ stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav (on the workstation
 import os, re
 
 VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB070": (1.0, 0.7), "SdB130": (1.0, 1.3),
-            "bil": (1.0, 1.0), "damp5": (1.0, 1.0)}
+            "bil": (1.0, 1.0), "damp5": (1.0, 1.0), "band": (1.0, 1.0)}
 # "bil" (10 Dec 2026): wave B at T_m sized to Sd(T_bil), the EC8 N2 equal-energy bilinear period of the mean glued
 # pushover (0.172 s), both waves fitted JOINTLY (run_r2_TpTm_bil_zup.py, preflight r2bil_preflight/), and continued to
 # run 25 so FR76 (runs 22-25, where the joint fit drops wave B) is tested from the same Strategy F state.
@@ -33,7 +33,10 @@ VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB07
 # overshoot (displacement ~1.5 x tests, runs 17-21) is a damping mismatch SDOF(5 %) vs 3DEC(1.5 %) amplified by the narrowband sine.
 # Not a Strategy F-consistent model (Strategy F is 1.5 %): compare with "base" from the same start state.
 EXTRA = {"bil": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", STOP_AFTER=25),
-         "damp5": dict(DAMP_PCT=5.0)}
+         "damp5": dict(DAMP_PCT=5.0),
+         "band": dict(SIZE_MODE="band", STOP_AFTER=25)}
+# "band" (14 Dec 2026): the baseline pair (T_p / T_m, separate fit to Sd(T1), Sd(T_eff)), then the whole signal scaled
+# by one factor so its log-mean 5 % Sd over T1..T_eff equals the record's (driver SIZE_MODE "band"); runs 17-25 (HU12 + FR76).
 VARIANT = globals().get("VARIANT")
 PREFLIGHT_ONLY = globals().get("PREFLIGHT_ONLY", False)
 if VARIANT not in VARIANTS:
