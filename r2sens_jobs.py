@@ -24,11 +24,16 @@ stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav (on the workstation
 import os, re
 
 VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB070": (1.0, 0.7), "SdB130": (1.0, 1.3),
-            "bil": (1.0, 1.0)}
+            "bil": (1.0, 1.0), "damp5": (1.0, 1.0)}
 # "bil" (10 Dec 2026): wave B at T_m sized to Sd(T_bil), the EC8 N2 equal-energy bilinear period of the mean glued
 # pushover (0.172 s), both waves fitted JOINTLY (run_r2_TpTm_bil_zup.py, preflight r2bil_preflight/), and continued to
 # run 25 so FR76 (runs 22-25, where the joint fit drops wave B) is tested from the same Strategy F state.
-EXTRA = {"bil": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", STOP_AFTER=25)}
+# "damp5" (14 Dec 2026): DIAGNOSTIC. The baseline wave pair (no factor), but the 3DEC model carries the 5 % Maxwell set
+# instead of 1.5 %, i.e. the damping of the 5 % SDOF that sized the signals (XI 0.05). Tests whether the baseline's
+# overshoot (displacement ~1.5 x tests, runs 17-21) is a damping mismatch SDOF(5 %) vs 3DEC(1.5 %) amplified by the narrowband sine.
+# Not a Strategy F-consistent model (Strategy F is 1.5 %): compare with "base" from the same start state.
+EXTRA = {"bil": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", STOP_AFTER=25),
+         "damp5": dict(DAMP_PCT=5.0)}
 VARIANT = globals().get("VARIANT")
 PREFLIGHT_ONLY = globals().get("PREFLIGHT_ONLY", False)
 if VARIANT not in VARIANTS:
@@ -39,7 +44,8 @@ CFG = dict(PREFLIGHT_ONLY=PREFLIGHT_ONLY, BUILD="zup_pk2_ft0p05", DAMP_PCT=1.5, 
            PERIOD_B_FACTOR=VARIANTS[VARIANT][0], TARGET_B_FACTOR=VARIANTS[VARIANT][1],
            RESUME_AFTER=16, RESUME_SAVE=START_SAVE, STOP_AFTER=21, FREE_TB_ROTATIONS=True)
 CFG.update(EXTRA.get(VARIANT, {}))
-CFG["OUT_DIR"] = "r2sens_TpTm_du30mm_{}_fromSF16_r17to{}_LS_MAXWELL15_zup_pk2_ft0p05".format(VARIANT, CFG["STOP_AFTER"])
+CFG["OUT_DIR"] = "r2sens_TpTm_du30mm_{}_fromSF16_r17to{}_LS_MAXWELL{:02d}_zup_pk2_ft0p05".format(
+    VARIANT, CFG["STOP_AFTER"], int(round(10 * CFG["DAMP_PCT"])))
 DRIVER = "route2_Tm_ihsan_full25_3dec_zup.py"
 TAG = "# [r2sens {}]".format(VARIANT)
 
