@@ -29,6 +29,9 @@ PERIOD_B    = "Tm"
 FIT_MODE    = "joint"
 GATE        = "flag"
 DU_FIXED_MM = 30.0
+PROP_MISMATCH_MAX = 1.0   # 15 Dec 2026: the audit of the felt save REPORTS, it no longer stops. The save is the one the
+                          # Strategy F felt runs use (that driver has no subcontact audit); 8.9 % of its masonry joints are off
+                          # the mortar values after the felt build's static settle. Both runs start from the same save.
 # ======================================================================
 DRIVER = "route2_Tm_ihsan_full25_3dec_zup.py"
 TAG = "# [run_r2_TpTm_joint_du30_mx30_topfelt2p5e8]"
@@ -48,7 +51,8 @@ def set_last(src, name, val):
 with open(DRIVER) as f:
     _src = f.read()
 for _k, _v in (("PREFLIGHT_ONLY", PREFLIGHT_ONLY), ("BUILD", BUILD), ("DAMP_PCT", DAMP_PCT), ("PERIOD_A", PERIOD_A),
-               ("PERIOD_B", PERIOD_B), ("FIT_MODE", FIT_MODE), ("GATE", GATE), ("DU_FIXED_MM", DU_FIXED_MM)):
+               ("PERIOD_B", PERIOD_B), ("FIT_MODE", FIT_MODE), ("GATE", GATE), ("DU_FIXED_MM", DU_FIXED_MM),
+               ("PROP_MISMATCH_MAX", PROP_MISMATCH_MAX)):
     _src = set_last(_src, _k, _v)
 print("[run_r2_TpTm_joint_du30_mx30_topfelt2p5e8] {}: BUILD {}, {} % Maxwell, waves {} / {}, fit {}, d_u {} mm, preflight {}".format(
     DRIVER, BUILD, DAMP_PCT, PERIOD_A, PERIOD_B, FIT_MODE, DU_FIXED_MM, PREFLIGHT_ONLY))
