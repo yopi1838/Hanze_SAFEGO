@@ -44,19 +44,27 @@ def log(s):
         f.write(line + "\n")
 
 
-def have_save():
-    return os.path.isfile(SAVE + ".sav") or os.path.isfile(SAVE)
+def have_save(save=None):
+    save = SAVE if save is None else save
+    return os.path.isfile(save + ".sav") or os.path.isfile(save)
 
 
-def ensure_save():
-    if have_save() and not os.path.isfile(LOCK):
-        log("save {} found".format(SAVE))
+# The chain each POCKET save rests on (15 Dec 2026): if a link is missing on this machine it is rebuilt first, oldest
+# first, each under its own lock so two sessions never build the same save at once (the other one waits).
+CHAIN = [("GEO_WALL_zup_pk2", "Geo_Prep_zup_pk2.dat"),
+         ("Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05", "ANALYSIS_PART_I_MASON_zup_pk2_ft0p05.dat")]
+
+
+def build_once(save, dat, stale_min=LOCK_STALE_MIN):
+    lock = save + ".building"
+    if have_save(save) and not os.path.isfile(lock):
+        log("save {} found".format(save))
         return
-    if not os.path.isfile(DAT):
-        raise RuntimeError("{} not found".format(DAT))
+    if not os.path.isfile(dat):
+        raise RuntimeError("{} not found (needed to build {})".format(dat, save))
     try:
-        fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.write(fd, "built by {} at {}\n".format(JOB, time.ctime()).encode())
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, "built by {} {} at {}\n".format(POCKET, JOB, time.ctime()).encode())
         os.close(fd)
         builder = True
     except FileExistsError:
@@ -64,24 +72,34 @@ def ensure_save():
     if builder:
         import itasca as it
         try:
-            log("building the save: program call '{}'".format(DAT))
+            log("building the save: program call '{}'".format(dat))
             it.command("python-reset-state false")
-            it.command("program call '{}'".format(DAT))
+            it.command("program call '{}'".format(dat))
             it.command("python-reset-state false")
         finally:
-            os.remove(LOCK)
-        if not have_save():
-            raise RuntimeError("{} did not write {}".format(DAT, SAVE))
-        log("save built; check the POCKET ... AFTER line above (stiffness-shear, cohesion 1e5)")
+            os.remove(lock)
+        if not have_save(save):
+            raise RuntimeError("{} did not write {}".format(dat, save))
+        log("save {} built".format(save))
         return
-    log("another session is building {}: waiting".format(SAVE))
+    log("another session is building {}: waiting".format(save))
     t0 = time.time()
-    while os.path.isfile(LOCK) or not have_save():
+    while os.path.isfile(lock) or not have_save(save):
         time.sleep(20)
-        if os.path.isfile(LOCK) and time.time() - os.path.getmtime(LOCK) > LOCK_STALE_MIN * 60:
+        if os.path.isfile(lock) and time.time() - os.path.getmtime(lock) > stale_min * 60:
             raise RuntimeError("{} is older than {} min: the build probably crashed. Delete it and start again."
-                               .format(LOCK, LOCK_STALE_MIN))
-    log("save ready after {:.1f} min".format((time.time() - t0) / 60.0))
+                               .format(lock, stale_min))
+    log("save {} ready after {:.1f} min".format(save, (time.time() - t0) / 60.0))
+
+
+def ensure_save():
+    if have_save() and not os.path.isfile(LOCK):
+        log("save {} found".format(SAVE))
+        return
+    for save, dat in CHAIN:                      # the base saves first, if this machine lacks them
+        build_once(save, dat, stale_min=480)      # base builds (gravity + precompression) can take hours
+    build_once(SAVE, DAT)
+    log("check the top joint / POCKET ... AFTER line above")
 
 
 def set_last(src, name, val, base):
