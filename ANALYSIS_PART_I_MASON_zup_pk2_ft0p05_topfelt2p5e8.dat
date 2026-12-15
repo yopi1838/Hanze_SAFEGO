@@ -1,0 +1,57 @@
+; =====================================================================
+; ANALYSIS_PART_I_MASON_zup_pk2_ft0p05_topfelt2p5e8.dat -- the zup_pk2_ft0p05 build (rigid blocks, large strain, glued joist
+;   pockets) with a COMPLIANT ("felt") top joint (15 Dec 2026). ONE change, as topfric / topfr10 / topfr1: the contacts
+;   between the steel loading beam T_B and the top course get Mohr-Coulomb, NO tension, NO cohesion, friction 36 deg
+;   (mu = 0.73, no slip: the glued pushover needs at most H/N ~0.45), and a REDUCED stiffness kn = ks = 2.5e8 Pa/m (1/10 of the mortar joint).
+;   WHY: Ihsan, 15 Dec 2026: the beam and the wall have incompatible rotations; the top joint should neither glue the
+;   top course to the beam (glued: the top course counter-rotates with the beam, ~35 mrad at run 21, hinge near 2.1 m,
+;   force overpredicted) nor let it slide away (10 deg: beam level, wall slides, drift the tests do not show). A felt
+;   layer gives ELASTICALLY in shear and compression and recentres. Shear 21 kPa / compression 46 kPa at the joint:
+;   ~0.08 mm shear give and ~0.18 mm compression at this stiffness. The felt is not
+;   characterised, so this is a SENSITIVITY, not a calibration.
+;   T_B itself is unchanged (horizontal velocity fixed / driven, rotation about X free, spring force -10350 N, 0.10 m deep).
+;   Built FROM the zup_pk2_ft0p05 save; static settle.  Output: Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfelt2p5e8.sav
+; =====================================================================
+model restore 'Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05'
+block contact group 'TopFelt' slot 'topfelt2p5e8' range group-intersection 'T_B' 'Masonry'
+fish define top_joint_check(gname, gslot)
+    ; every local declared ONCE, at the top
+    local n = 0
+    local fn = 0.0
+    local cmin = 1e30
+    local cmax = -1e30
+    local tmin = 1e30
+    local tmax = -1e30
+    local cx = null
+    local sc = null
+    loop foreach cx block.contact.list
+        if block.contact.isgroup(cx, gname, gslot) then
+            loop foreach sc block.contact.subcontactlist(cx)
+                fn = fn + block.subcontact.force.norm(sc)
+                n = n + 1
+                cmin = math.min(cmin, block.subcontact.prop(sc, 'cohesion'))
+                cmax = math.max(cmax, block.subcontact.prop(sc, 'cohesion'))
+                tmin = math.min(tmin, block.subcontact.prop(sc, 'tension'))
+                tmax = math.max(tmax, block.subcontact.prop(sc, 'tension'))
+            endloop
+        endif
+    endloop
+    io.out('  ' + gname + ': ' + string(n) + ' subcontacts, sum normal force ' + string(fn) + ' N, cohesion ' + string(cmin) + '-' + string(cmax) + ' Pa, tension ' + string(tmin) + '-' + string(tmax) + ' Pa')
+    io.out('  friction capacity of the top joint ~ ' + string(fn * math.tan(36.0 * math.pi / 180.0)) + ' N (sum normal force x tan 36 deg)')
+    if n = 0 then
+        system.error = 'TOPFELT2P5E8: contact group ' + gname + ' is empty -- no T_B-Masonry contacts found'
+    endif
+    top_joint_check = n
+end
+[io.out('--- top joint BEFORE (glued: mason, tension and cohesion of the joints) ---')]
+[top_joint_check('TopFelt', 'topfelt2p5e8')]
+block contact jmodel assign mohr range group 'TopFelt' slot 'topfelt2p5e8'
+block contact property stiffness-normal 2.5e8 stiffness-shear 2.5e8 ...
+    friction 36.0 cohesion 0 tension 0 range group 'TopFelt' slot 'topfelt2p5e8'
+block contact material-table add jmodel mohr property stiffness-normal 2.5e8 stiffness-shear 2.5e8 ...
+    friction 36.0 cohesion 0 tension 0 range group-intersection 'T_B' 'Masonry' position-z 2.57 2.59
+model solve ratio 5e-8
+[io.out('--- top joint AFTER the static settle: friction 36 deg, cohesion 0, tension 0, kn = ks = 2.5e8 Pa/m ---')]
+[top_joint_check('TopFelt', 'topfelt2p5e8')]
+[check_vertical_loads]
+model save 'Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfelt2p5e8'
