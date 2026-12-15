@@ -151,6 +151,12 @@ _BUILDS = {   # save, pushover folder, joist bottoms Z (support contacts), joist
                 (0.23455, 2.11091), (0.32250, 2.19886)),
     "zup_pk2_ft0p05": ("Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05.sav", "pushover_results_v5zup_pk2_ft0p05_TopMason",
                 (0.23455, 2.11091), (0.32250, 2.19886)),
+    # 15 Dec 2026: the felt (compliant) top joint builds of the Strategy F runs (pocket_jobs.py, POCKET topfelt2p5e8/e7).
+    # NO pushover was run on them (Yopi, 15 Dec): T1 / T_eff come from the GLUED pushover of the same wall.
+    "zup_pk2_ft0p05_topfelt2p5e8": ("Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfelt2p5e8.sav",
+                "pushover_results_v5zup_pk2_ft0p05_TopMason", (0.23455, 2.11091), (0.32250, 2.19886)),
+    "zup_pk2_ft0p05_topfelt2p5e7": ("Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfelt2p5e7.sav",
+                "pushover_results_v5zup_pk2_ft0p05_TopMason", (0.23455, 2.11091), (0.32250, 2.19886)),
 }
 OUT_DIR      = "r2_Tp{}_du80_full25_LS_MAXWELL{:02d}_{}"   # e.g. r2_TpTeff_du80_full25_LS_MAXWELL50_zup_pk2_ft0p05 (set below)
 RESUME_AFTER = 0
@@ -241,6 +247,7 @@ LARGE_STRAIN   = True
 MAXWELL_SETS   = {                # optimised 1-25 Hz sets (ratio, freq) x 3, as run_stratf_char_mx15_tr.py
     1.5: (0.0112, 1.0005, 0.0081, 7.4315, 0.0096, 25.0004),
     5.0: (0.0388, 1.0008, 0.0230, 5.4866, 0.0473, 24.9990),
+    3.0: (0.0224, 1.0005, 0.0162, 7.4315, 0.0192, 25.0004),   # 15 Dec 2026: the 1.5 % set x 2 (as run_stratF_ft0_damp3.py, 3 % flat 1-25 Hz)
 }
 MAXWELL_CMD    = "block mech damp maxwell {:.4f} {:.4f} {:.4f} {:.4f} {:.4f} {:.4f}".format(*MAXWELL_SETS[DAMP_PCT])
 DRIVE_GROUPS   = ["S", "T_B"]

@@ -57,6 +57,7 @@ _BUILDS = {   # save, build file, tension range of the save (Pa), joist bottoms 
 MAXWELL_SETS = {                        # optimised 1-25 Hz sets (ratio, freq) x 3, as run_stratf_char_mx15_tr.py
     1.5: (0.0112, 1.0005, 0.0081, 7.4315, 0.0096, 25.0004),
     5.0: (0.0388, 1.0008, 0.0230, 5.4866, 0.0473, 24.9990),
+    3.0: (0.0224, 1.0005, 0.0162, 7.4315, 0.0192, 25.0004),   # 15 Dec 2026: the 1.5 % set x 2 (as run_stratF_ft0_damp3.py, 3 % flat 1-25 Hz)
 }
 BASE_TABLES_TR = {                      # truncated tables (make_truncated_tables.py)
     "HU12": ("vel_HU_tr", "vel_HU_tr.txt"),
