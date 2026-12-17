@@ -199,7 +199,17 @@ T_EFF_DEF      = "secant"         # "secant": T_eff = secant period at d_u, 2 pi
 # ---- signal ----------------------------------------------------------------------------
 PERIOD_A   = "Tp"                 # "Tm" | "Tp" | "T1" | "Teff" | number (s)   -- default: record T_p (preflight 22 Oct)
 PERIOD_B   = "Tm"                 #   wave B at the record's T_m. "Tp": Ihsan's T_p/T_p pair; "Teff": see the header
-CYCLES_A, CYCLES_B = 1, 1
+CYCLES_A = 1
+CYCLES_B = 1                      # an integer, or "record" (17 Dec 2026): wave B gets h/2 cycles, h = the half-cycles of the
+                                  #   RECORD's 5 % elastic SDOF response at T_eff (T_bil with T_EFF_DEF "bilinear") that reach
+                                  #   CYCLES_B_FRAC of that response's maximum (scale-free, one count per record)
+CYCLES_B_FRAC = 0.70              # threshold of the "record" count (0.50 = sensitivity)
+SIZE_AT    = "T1_TB"              # "T1_TB" (default): wave A -> Sd(T1), wave B -> Sd(T_B) (T_B = T_eff, T_bil or T*)
+                                  # "TB_Tsec" (17 Dec 2026): wave A -> Sd(T_B), wave B -> Sd(T_eff secant at d_u); needs
+                                  #   T_EFF_DEF "bilinear" (T_B = T_bil). FR76 cannot meet Sd(T1) and Sd(T_bil) with two
+                                  #   positive waves at T_p / T_m (preflight 17 Dec 2026, r2sens_postproc/bilcyc_preflight*.csv)
+FORCE_TWO_WAVES = False           # joint fit only: never collapse to one wave. A pair that cannot be met is flagged
+                                  #   "infeasible"; the driver stops before 3DEC if such a run lies in RESUME_AFTER+1..STOP_AFTER
 PERIOD_B_FACTOR  = 1.0            # sensitivity (7 Dec 2026): wave B's period = PERIOD_B x this (0.7 / 1.3: T_m -/+ 30 %)
 TARGET_B_FACTOR  = 1.0            # sensitivity (7 Dec 2026): wave B's target = this x s x Sd_record(T_B) (0.7 / 1.3)
 SIZE_MODE  = "point"              # "point": the amplitudes meet Sd at T1 and T_B (as before).
@@ -464,6 +474,29 @@ for k, f in RECORD_VEL.items():
     Tm = float(np.sum(C[b] ** 2 / fr[b]) / np.sum(C[b] ** 2))
     Ts, Sd = SPEC[k]; Sa = Sd * (2 * np.pi / Ts) ** 2; Tp = float(Ts[int(np.argmax(Sa))])
     REC[k] = dict(Tm=Tm, Tp=Tp, pga=float(np.max(np.abs(ag)) / 9.81), pgv=float(np.max(np.abs(d[:, 1]))))
+if SIZE_AT not in ("T1_TB", "TB_Tsec"):
+    raise RuntimeError("SIZE_AT must be 'T1_TB' or 'TB_Tsec' (got {!r})".format(SIZE_AT))
+if SIZE_AT == "TB_Tsec" and (T_EFF_DEF != "bilinear" or TSTAR_RULE is not None):
+    raise RuntimeError("SIZE_AT 'TB_Tsec' needs T_EFF_DEF 'bilinear' and TSTAR_RULE None")
+def _halfcycles_record(k, T, frac):
+    """half-cycles of the record's 5 % (XI) elastic SDOF displacement at period T whose peak is >= frac x the maximum"""
+    d = np.loadtxt(RECORD_VEL[k], skiprows=2); dtr = float(d[1, 0] - d[0, 0])
+    ag = np.r_[np.gradient(d[:, 1], dtr), np.zeros(int(round(3.0 / dtr)))]
+    w = 2 * np.pi / T; c = 2 * XI * w; w2 = w * w; u = v = 0.0; a = -ag[0]; U = np.zeros(len(ag))
+    for i in range(1, len(ag)):
+        un = u + dtr * v + 0.25 * dtr * dtr * a; vn = v + 0.5 * dtr * a
+        an = (-ag[i] - c * vn - w2 * un) / (1.0 + 0.5 * dtr * c + 0.25 * dtr * dtr * w2)
+        u = un + 0.25 * dtr * dtr * an; v = vn + 0.5 * dtr * an; a = an; U[i] = u
+    pk = float(np.max(np.abs(U))); z = np.flatnonzero(np.diff(np.sign(U)) != 0)
+    return sum(1 for g in np.split(np.abs(U), z + 1) if len(g) and g.max() >= frac * pk)
+NB_REC = {}
+if CYCLES_B == "record":
+    for k in REC:
+        NB_REC[k] = 0.5 * max(1, _halfcycles_record(k, TEFF_S, CYCLES_B_FRAC))
+    print("  wave B cycles from the records (5 % SDOF at {:.4f} s, half-cycles >= {:.0f} % of max): {}".format(
+        TEFF_S, 100 * CYCLES_B_FRAC, ", ".join("{} {:g}".format(k, NB_REC[k]) for k in sorted(NB_REC))))
+elif not isinstance(CYCLES_B, (int, float)) or CYCLES_B <= 0:
+    raise RuntimeError("CYCLES_B must be a positive number or 'record' (got {!r})".format(CYCLES_B))
 def backbone_secant():
     """displacement grid (mm, 0.01 .. d_u) and secant period T_sec(d) = 2 pi sqrt(L d / F(d)) on the backbone used
     for T1 / T_eff (mean of the two branches, or one branch); T_sec floored at T1"""
@@ -512,7 +545,10 @@ def cmd_path(p):
 def grid_period(T):
     spc = max(1, int(round(T / DELTA_T))); return spc * DELTA_T, spc
 def cycles(Vamp, T, n):
-    Tg, spc = grid_period(T); tt = np.arange(n * spc + 1) * DELTA_T
+    Tg, spc = grid_period(T)
+    if abs(n - round(n)) > 1e-9:                 # half-integer count: even samples per period, so the wave ends on v = 0
+        spc = 2 * max(1, int(round(T / (2 * DELTA_T)))); Tg = spc * DELTA_T
+    tt = np.arange(int(round(n * spc)) + 1) * DELTA_T
     return Vamp * np.sin(2.0 * math.pi * tt / Tg), Tg
 def join(vA, vB):
     return np.r_[vA, vB[1:]] if len(vA) else vB
@@ -526,10 +562,11 @@ def build_signal(rec, scale):
     TB_, dstar, tmode = TEFF_S, float("nan"), "fixed"
     if TSTAR_RULE == "demand_secant":
         TB_, dstar, tmode = tstar(rec, scale)
-    Ts = [T1_S, TB_]
-    tA = scale * sd_record_mm(rec, T1_S); tB = TARGET_B_FACTOR * scale * sd_record_mm(rec, TB_)
+    Ts = [T1_S, TB_] if SIZE_AT == "T1_TB" else [TB_, TEFF_SECANT_S]
+    tA = scale * sd_record_mm(rec, Ts[0]); tB = TARGET_B_FACTOR * scale * sd_record_mm(rec, Ts[1])
+    nB = NB_REC[rec] if CYCLES_B == "record" else CYCLES_B
     uA, TgA = cycles(1.0, carrier(PERIOD_A, rec), CYCLES_A)
-    uB, TgB = cycles(PHASE_B, carrier(PERIOD_B, rec) * PERIOD_B_FACTOR, CYCLES_B)
+    uB, TgB = cycles(PHASE_B, carrier(PERIOD_B, rec) * PERIOD_B_FACTOR, nB)
     sA = sd_signal(uA, Ts) * 1e3; sB = sd_signal(uB, Ts) * 1e3          # mm per unit amplitude, at (T1, T_eff)
     VA0 = tA / sA[0]; VB0 = tB / sB[1]
     stages, it_n, resid = "A+B", 0, 0.0
@@ -537,9 +574,9 @@ def build_signal(rec, scale):
         VA, VB, stages = VA0, 0.0, "A*"              # elastic demand: T* ~ T1, wave A alone
     elif FIT_MODE == "separate":                 # each wave to its own target, no joint correction
         VA, VB, stages = VA0, VB0, "A+B sep"
-    elif VA0 * sA[1] >= tB * (1 - 1e-6):        # wave A alone covers the T_eff target
+    elif not FORCE_TWO_WAVES and VA0 * sA[1] >= tB * (1 - 1e-6):        # wave A alone covers the T_eff target
         VA, VB, stages = VA0, 0.0, "A"
-    elif VB0 * sB[0] >= tA * (1 - 1e-6):        # wave B alone covers the T1 target
+    elif not FORCE_TWO_WAVES and VB0 * sB[0] >= tA * (1 - 1e-6):        # wave B alone covers the T1 target
         VA, VB, stages = 0.0, VB0, "B"
     else:
         x = np.log([VA0, VB0])
@@ -588,9 +625,10 @@ def build_signal(rec, scale):
     if pga > PGA_WARN_G: flags.append("table")
     if tot[0] / tA > LEAK_MAX: flags.append("leakA")
     if tot[1] / tB > LEAK_MAX: flags.append("leakB")
+    if FORCE_TWO_WAVES and FIT_MODE == "joint" and resid > 1e-3: flags.append("infeasible")
     return dict(t=t, v=v, tA=tA, tB=tB, TB=TB_, dstar=dstar, tmode=tmode, stages=stages, TgA=TgA, VA=VA, pgaA=pga_g(vA), TgB=TgB, VB=VB, pgaB=pga_g(vB),
                 pga=pga, pgv=float(np.max(np.abs(v))), SdA_tot=float(tot[0]), SdB_tot=float(tot[1]),
-                flags="|".join(flags) if flags else "ok", fit_iter=it_n, fit_resid=resid, table_s=float(t[-1]))
+                flags="|".join(flags) if flags else "ok", nB=nB, fit_iter=it_n, fit_resid=resid, table_s=float(t[-1]))
 
 def target_row(n, rec, sc, S):
     R = REC[rec]
@@ -599,7 +637,7 @@ def target_row(n, rec, sc, S):
                 Tm_s=round(R["Tm"], 4), Tp_s=round(R["Tp"], 4),
                 flags=S["flags"], stages=S["stages"], target_A_mm=round(S["tA"], 3), target_B_mm=round(S["tB"], 3),
                 T_A_s=round(S["TgA"], 5), cyclesA=CYCLES_A, VampA_mps=round(S["VA"], 5), PGA_A_g=round(S["pgaA"], 4),
-                T_B_s=round(S["TgB"], 5), cyclesB=CYCLES_B, phaseB=int(PHASE_B), VampB_mps=round(S["VB"], 5), PGA_B_g=round(S["pgaB"], 4),
+                T_B_s=round(S["TgB"], 5), cyclesB=S["nB"], phaseB=int(PHASE_B), VampB_mps=round(S["VB"], 5), PGA_B_g=round(S["pgaB"], 4),
                 PGA_tot_g=round(S["pga"], 4), PGV_tot_mps=round(S["pgv"], 5),
                 SdA_tot_mm=round(S["SdA_tot"], 3), SdB_tot_mm=round(S["SdB_tot"], 3),
                 SdA_over_tgtA=round(S["SdA_tot"] / S["tA"], 3), SdB_over_tgtB=round(S["SdB_tot"] / S["tB"], 3),
@@ -628,6 +666,10 @@ with open(TARGETS_CSV, "w", newline="") as f:
             row["PGA_over_rec"], row["SdA_over_tgtA"], row["SdB_over_tgtB"], row["PGV_over_rec"], S["flags"]))
         write_table(os.path.join(OUT_DIR, run_label(n, rec, sc) + "_vel.txt"), run_label(n, rec, sc), S)
 print("-> {}  ({} runs, {} flagged: {})".format(TARGETS_CSV, len(SIG), len(FLAGGED), FLAGGED or "none"))
+if FORCE_TWO_WAVES:
+    _bad = [n for n in sorted(SIG) if RESUME_AFTER < n <= STOP_AFTER and "infeasible" in SIG[n]["flags"]]
+    if _bad:
+        raise RuntimeError("FORCE_TWO_WAVES: runs {} cannot meet both targets with two positive waves -- see {}".format(_bad, TARGETS_CSV))
 if PREFLIGHT_ONLY:
     print("PREFLIGHT_ONLY: stopping before 3DEC.")
     raise SystemExit(0)
@@ -947,7 +989,7 @@ for run_no, rec, sc in PROTOCOL[last_done:]:
     print("Run {:02d}  {} x {:.2f}   targets Sd(T1 {:.3f}) {:.2f} mm, Sd(T_B {:.3f}, {}) {:.2f} mm   flags {}".format(
           run_no, rec, sc, T1_S, S["tA"], S["TB"], S["tmode"], S["tB"], S["flags"]))
     print("  wave A: T {:.4f}s x{}  Vamp {:.4f} m/s  PGA {:.2f} g".format(S["TgA"], CYCLES_A, S["VA"], S["pgaA"]))
-    print("  wave B: T {:.4f}s x{}  Vamp {:.4f} m/s  PGA {:.2f} g   stages {}".format(S["TgB"], CYCLES_B, S["VB"], S["pgaB"], S["stages"]))
+    print("  wave B: T {:.4f}s x{}  Vamp {:.4f} m/s  PGA {:.2f} g   stages {}".format(S["TgB"], S["nB"], S["VB"], S["pgaB"], S["stages"]))
     print("  whole signal: Sd(T1) {:.3f} / Sd(T_eff) {:.3f} mm ; PGA {:.2f} g PGV {:.3f} m/s ; table {:.3f} s + tail {:.1f} s".format(
           S["SdA_tot"], S["SdB_tot"], S["pga"], S["pgv"], S["table_s"], TAIL_SEC))
     if S["pga"] > PGA_WARN_G:
