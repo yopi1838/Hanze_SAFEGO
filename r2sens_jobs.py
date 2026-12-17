@@ -41,7 +41,7 @@ VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB07
 EXTRA = {"bil": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", STOP_AFTER=25),
          "damp5": dict(DAMP_PCT=5.0),
          "band": dict(SIZE_MODE="band", STOP_AFTER=25),
-         "cycHU": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", CYCLES_B="record", FORCE_TWO_WAVES=True, STOP_AFTER=21),
+         "cycHU": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", CYCLES_B="record", STOP_AFTER=21),   # collapse allowed (as "bil")
          "cycFR1": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", SIZE_AT="TB_Tsec", CYCLES_B=1, FORCE_TWO_WAVES=True,
                         RESUME_AFTER=21, RESUME_SAVE="stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_21.sav", STOP_AFTER=25),
          "cycFR3": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", SIZE_AT="TB_Tsec", CYCLES_B="record", FORCE_TWO_WAVES=True,
