@@ -28,6 +28,16 @@ stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav (on the workstation
 """
 import os, re
 
+SF_DIRS = ["stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr",         # the original Strategy F run (its saves were deleted 17 Dec)
+           "stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr_regen"]   # the same case rerun to run 21 (run_stratF_zup_ft0p05_mx15_regen.py)
+def sf_save(n):
+    """Strategy F's save after run n: the first folder of SF_DIRS that holds it (the original's path if none does)"""
+    for d in SF_DIRS:
+        p = "{}/stratC_run_{:02d}.sav".format(d, n)
+        if os.path.isfile(p):
+            return p
+    return "{}/stratC_run_{:02d}.sav".format(SF_DIRS[0], n)
+
 VARIANTS = {"base": (1.0, 1.0), "Tm070": (0.7, 1.0), "Tm130": (1.3, 1.0), "SdB070": (1.0, 0.7), "SdB130": (1.0, 1.3),
             "bil": (1.0, 1.0), "damp5": (1.0, 1.0), "band": (1.0, 1.0),
             "cycHU": (1.0, 1.0), "cycFR1": (1.0, 1.0), "cycFR3": (1.0, 1.0)}
@@ -43,9 +53,9 @@ EXTRA = {"bil": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", STOP_AFTER=25),
          "band": dict(SIZE_MODE="band", STOP_AFTER=25),
          "cycHU": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", CYCLES_B="record", STOP_AFTER=21),   # collapse allowed (as "bil")
          "cycFR1": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", SIZE_AT="TB_Tsec", CYCLES_B=1, FORCE_TWO_WAVES=True,
-                        RESUME_AFTER=21, RESUME_SAVE="stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_21.sav", STOP_AFTER=25),
+                        RESUME_AFTER=21, RESUME_SAVE=sf_save(21), STOP_AFTER=25),
          "cycFR3": dict(T_EFF_DEF="bilinear", FIT_MODE="joint", SIZE_AT="TB_Tsec", CYCLES_B="record", FORCE_TWO_WAVES=True,
-                        RESUME_AFTER=21, RESUME_SAVE="stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_21.sav", STOP_AFTER=25)}
+                        RESUME_AFTER=21, RESUME_SAVE=sf_save(21), STOP_AFTER=25)}
 # "cyc*" (17 Dec 2026): does wave B's CYCLE COUNT close the gap at equal elastic demand? Each pair has the same Sd targets and
 # differs only in wave B's cycles: cycHU vs "bil" (HU12, Sd(T1) + Sd(T_bil)); cycFR3 vs cycFR1 (FR76, Sd(T_bil) + Sd(T_eff):
 # FR76 cannot meet Sd(T1) + Sd(T_bil) with two positive waves at T_p / T_m). FR76 starts from Strategy F's save after run 21,
@@ -57,7 +67,7 @@ VARIANT = globals().get("VARIANT")
 PREFLIGHT_ONLY = globals().get("PREFLIGHT_ONLY", False)
 if VARIANT not in VARIANTS:
     raise RuntimeError("r2sens_jobs.py: VARIANT must be one of {} (got {!r})".format(sorted(VARIANTS), VARIANT))
-START_SAVE = "stratF_full_LS_MAXWELL15_zup_pk2_ft0p05_tr/stratC_run_16.sav"
+START_SAVE = sf_save(16)
 CFG = dict(PREFLIGHT_ONLY=PREFLIGHT_ONLY, BUILD="zup_pk2_ft0p05", DAMP_PCT=1.5, PERIOD_A="Tp", PERIOD_B="Tm",
            FIT_MODE="separate", GATE="flag", DU_FIXED_MM=30.0, TSTAR_RULE=None,
            PERIOD_B_FACTOR=VARIANTS[VARIANT][0], TARGET_B_FACTOR=VARIANTS[VARIANT][1],
