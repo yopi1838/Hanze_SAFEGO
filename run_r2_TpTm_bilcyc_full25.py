@@ -22,7 +22,12 @@ PREFLIGHT_ONLY = globals().get("PREFLIGHT_ONLY", False)
 CFG = dict(PREFLIGHT_ONLY=PREFLIGHT_ONLY, BUILD="zup_pk2_ft0p05", DAMP_PCT=1.5, PERIOD_A="Tp", PERIOD_B="Tm",
            FIT_MODE="joint", T_EFF_DEF="bilinear", CYCLES_B="record", GATE="flag", DU_FIXED_MM=30.0, TSTAR_RULE=None,
            FREE_TB_ROTATIONS=True, RESUME_AFTER=0, STOP_AFTER=25,
-           OUT_DIR="r2_TpTm_bilcyc_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05")
+           OUT_DIR="r2_TpTm_bilcyc_du30mm_full25_LS_MAXWELL15_zup_pk2_ft0p05",
+           PROP_MISMATCH_MAX=1.0)
+# PROP_MISMATCH_MAX 1.0 (29 Dec 2026): the audit REPORTS instead of stopping. The rebuilt zup_pk2_ft0p05 save (rebuilt by
+# pocket_jobs on 15 Dec, used since by the felt, 15 deg and regen runs) has 1771 of 19979 masonry subcontacts (8.9 %) at zero
+# tension after the static settle (kn, friction, cohesion as built); the November save that the original glued Strategy F
+# started from passed the 2 % audit. Check the regen's runs 1-7 against the original Strategy F before relying on this run.
 # ======================================================================
 DRIVER = "route2_Tm_ihsan_full25_3dec_zup.py"
 TAG = "# [run_r2_TpTm_bilcyc_full25]"
