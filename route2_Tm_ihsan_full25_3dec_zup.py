@@ -157,6 +157,10 @@ _BUILDS = {   # save, pushover folder, joist bottoms Z (support contacts), joist
                 "pushover_results_v5zup_pk2_ft0p05_TopMason", (0.23455, 2.11091), (0.32250, 2.19886)),
     "zup_pk2_ft0p05_topfelt2p5e7": ("Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfelt2p5e7.sav",
                 "pushover_results_v5zup_pk2_ft0p05_TopMason", (0.23455, 2.11091), (0.32250, 2.19886)),
+    # 31 Dec 2026: the 15 deg friction top joint (mohr, no tension or cohesion; run_topfr15_stratF.py builds the save).
+    # No pushover on it: T1 / T_bil / T_eff are the GLUED pushover's and are only reported, the pulse signal needs none.
+    "zup_pk2_ft0p05_topfr15": ("Part_I_MASON_v8_LargeStrain_springforce_zup_pk2_ft0p05_topfr15.sav",
+                "pushover_results_v5zup_pk2_ft0p05_TopMason", (0.23455, 2.11091), (0.32250, 2.19886)),
 }
 OUT_DIR      = "r2_Tp{}_du80_full25_LS_MAXWELL{:02d}_{}"   # e.g. r2_TpTeff_du80_full25_LS_MAXWELL50_zup_pk2_ft0p05 (set below)
 RESUME_AFTER = 0
@@ -208,6 +212,12 @@ SIZE_AT    = "T1_TB"              # "T1_TB" (default): wave A -> Sd(T1), wave B 
                                   # "TB_Tsec" (17 Dec 2026): wave A -> Sd(T_B), wave B -> Sd(T_eff secant at d_u); needs
                                   #   T_EFF_DEF "bilinear" (T_B = T_bil). FR76 cannot meet Sd(T1) and Sd(T_bil) with two
                                   #   positive waves at T_p / T_m (preflight 17 Dec 2026, r2sens_postproc/bilcyc_preflight*.csv)
+SIGNAL     = "two_sine"           # "two_sine" (the waves A / B above) | "mp_pulse" (31 Dec 2026): ONE Mavroeidis-Papageorgiou
+                                  #   velocity pulse per run, v(t) = s A/2 [1 + cos(2 pi t'/(gamma T_p))] cos(2 pi t'/T_p + nu),
+                                  #   |t'| <= gamma T_p / 2, with (T_p, gamma, nu, A) per record from MP_PARAMS (fitted once, offline,
+                                  #   to the record's 5 % Sd over 0.05-0.8 s: r2sens_postproc/mp_pulse_fit.csv) and s the run's scale.
+                                  #   No wall period enters the signal; T1 / T_B are only used to log the signal's Sd.
+MP_PARAMS  = {}                   # {"HU12": (T_p, gamma, nu, A), ...}, A in m/s per unit record scale
 FORCE_TWO_WAVES = False           # joint fit only: never collapse to one wave. A pair that cannot be met is flagged
                                   #   "infeasible"; the driver stops before 3DEC if such a run lies in RESUME_AFTER+1..STOP_AFTER
 PERIOD_B_FACTOR  = 1.0            # sensitivity (7 Dec 2026): wave B's period = PERIOD_B x this (0.7 / 1.3: T_m -/+ 30 %)
@@ -558,7 +568,30 @@ def sd_signal(v, Ts):
 def pga_g(v):
     return float(np.max(np.abs(np.gradient(v, DELTA_T))) / 9.81) if len(v) > 1 else 0.0
 
+def mp_pulse(Tp, g, nu, A):
+    half = 0.5 * g * Tp; t = np.arange(0.0, 2.0 * half + 0.5 * DELTA_T, DELTA_T); tt = t - half
+    return A * 0.5 * (1.0 + np.cos(2.0 * math.pi * tt / (g * Tp))) * np.cos(2.0 * math.pi * tt / Tp + nu)
+def build_mp(rec, scale):
+    if rec not in MP_PARAMS:
+        raise RuntimeError("SIGNAL 'mp_pulse': no MP_PARAMS entry for record {}".format(rec))
+    Tp, g, nu, A = MP_PARAMS[rec]
+    v = scale * mp_pulse(Tp, g, nu, A); v[0] = 0.0; v[-1] = 0.0
+    t = np.arange(len(v)) * DELTA_T
+    Ts = [T1_S, TEFF_S]; tA = scale * sd_record_mm(rec, Ts[0]); tB = scale * sd_record_mm(rec, Ts[1])
+    tot = sd_signal(v, Ts) * 1e3; pga = pga_g(v); R = REC[rec]
+    flags = []
+    if pga > PGA_RATIO_MAX * scale * R["pga"]: flags.append("pga")
+    if pga > PGA_WARN_G: flags.append("table")
+    return dict(t=t, v=v, tA=tA, tB=tB, TB=TEFF_S, dstar=float("nan"), tmode="mp",
+                stages="MP Tp{:.3f} g{:.2f} nu{:.2f}".format(Tp, g, nu), TgA=Tp, VA=float(np.max(np.abs(v))), pgaA=pga,
+                TgB=g * Tp, VB=0.0, pgaB=0.0, pga=pga, pgv=float(np.max(np.abs(v))), SdA_tot=float(tot[0]), SdB_tot=float(tot[1]),
+                flags="|".join(flags) if flags else "ok", nB=0, fit_iter=0, fit_resid=0.0, table_s=float(t[-1]))
+
 def build_signal(rec, scale):
+    if SIGNAL == "mp_pulse":
+        return build_mp(rec, scale)
+    if SIGNAL != "two_sine":
+        raise RuntimeError("SIGNAL must be 'two_sine' or 'mp_pulse' (got {!r})".format(SIGNAL))
     TB_, dstar, tmode = TEFF_S, float("nan"), "fixed"
     if TSTAR_RULE == "demand_secant":
         TB_, dstar, tmode = tstar(rec, scale)
